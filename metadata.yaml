@@ -1,0 +1,7 @@
+name: astrbot_plugin_living_agent
+display_name: 常驻意识流 (Resident Consciousness)
+version: 0.3.0
+author: ResidentConsciousness
+desc: 具有 24 小时后台生命时钟、0-Token 内稳态演进、脉冲式双模型意识循环与知情共玩耦合的 AstrBot 常驻角色扮演插件。
+short_desc: 24h 常驻意识流与后台生活演进插件
+astrbot_version: ">=4.0.0"
