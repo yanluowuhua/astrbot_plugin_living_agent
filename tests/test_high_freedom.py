@@ -244,13 +244,16 @@ class HighFreedomTests(unittest.IsolatedAsyncioTestCase):
         small = FakeProvider([decision], token_cost=10)
         chat = FakeProvider(["刚顺手翻到有新游戏上线了。"], token_cost=15)
         ctx = FakeContext({"small": small, "chat": chat}, FakeConversationManager())
+        # Keep the 23:00 reflection from consuming the single fake chat response
+        # when this test runs late at night.
+        cfg = self._base_config(reflect={"enabled": False})
         loop = ConsciousnessLoop(
             context=ctx,
-            config=self._base_config(),
+            config=cfg,
             storage=self.storage,
-            homeostasis=HomeostasisEngine(self._base_config()),
+            homeostasis=HomeostasisEngine(cfg),
             perception=BystanderBuffer(),
-            interaction=InteractionCoupler(ctx, self._base_config(), self.storage),
+            interaction=InteractionCoupler(ctx, cfg, self.storage),
             world=world,
         )
         saved = install_fake_astrbot_event()

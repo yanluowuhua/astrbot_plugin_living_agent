@@ -1,0 +1,155 @@
+{
+  "canvas": {
+    "method": "GET",
+    "path": "canvas",
+    "kind": "read"
+  },
+  "canvas.dates": {
+    "method": "GET",
+    "path": "canvas/dates",
+    "kind": "read"
+  },
+  "overview": {
+    "method": "GET",
+    "path": "overview",
+    "kind": "read"
+  },
+  "state.history": {
+    "method": "GET",
+    "path": "state-history",
+    "kind": "read"
+  },
+  "evolution.history": {
+    "method": "GET",
+    "path": "evolution/history",
+    "kind": "read"
+  },
+  "logs": {
+    "method": "GET",
+    "path": "logs",
+    "kind": "read"
+  },
+  "logs.stats": {
+    "method": "GET",
+    "path": "logs/stats",
+    "kind": "read"
+  },
+  "logs.prunePreview": {
+    "method": "GET",
+    "path": "logs/prune-preview",
+    "kind": "read"
+  },
+  "config": {
+    "method": "GET",
+    "path": "config",
+    "kind": "read"
+  },
+  "health": {
+    "method": "GET",
+    "path": "health",
+    "kind": "read"
+  },
+  "export": {
+    "method": "GET",
+    "path": "export",
+    "kind": "read"
+  },
+  "events": {
+    "method": "GET",
+    "path": "events",
+    "kind": "read"
+  },
+  "canvas.reflect": {
+    "method": "POST",
+    "path": "actions/reflect",
+    "kind": "write",
+    "title": "现在复盘",
+    "confirm": "将立即整理今天的记忆，并可能覆盖今日已有的日记忆。",
+    "confirmLabel": "开始复盘",
+    "success": "今日自述已更新"
+  },
+  "overview.reflect": {
+    "method": "POST",
+    "path": "actions/reflect",
+    "kind": "write",
+    "title": "立即复盘",
+    "confirm": "将立即整理今天的记忆，并可能覆盖今日已有的日记忆。",
+    "confirmLabel": "开始复盘",
+    "success": "今日自述已更新"
+  },
+  "overview.tick": {
+    "method": "POST",
+    "path": "actions/tick",
+    "kind": "write",
+    "title": "立即心跳",
+    "confirm": "会立刻唤醒一次决策模型，可能消耗少量 Token，并写入一条生活记录。",
+    "confirmLabel": "唤醒一次",
+    "success": "已经完成一次心跳"
+  },
+  "overview.loop.start": {
+    "method": "POST",
+    "path": "actions/loop/start",
+    "kind": "write",
+    "title": "启动后台循环",
+    "confirm": "将恢复 24 小时后台意识循环，按门控间隔唤醒决策模型，可能持续消耗 Token。",
+    "confirmLabel": "启动循环",
+    "success": "后台循环已启动"
+  },
+  "overview.loop.stop": {
+    "method": "POST",
+    "path": "actions/loop/stop",
+    "kind": "write",
+    "title": "停止后台循环",
+    "confirm": "将停止 24 小时后台循环，AI 的生活演进会停在原地，直到重新启动。",
+    "confirmLabel": "停止循环",
+    "success": "后台循环已停止",
+    "danger": true
+  },
+  "logs.delete": {
+    "method": "POST",
+    "path": "logs/delete",
+    "kind": "write",
+    "title": "删除生活记录",
+    "confirm": "删除这条生活记录？此操作不可恢复。",
+    "confirmLabel": "删除",
+    "success": "记录已删除",
+    "danger": true
+  },
+  "logs.prune": {
+    "method": "POST",
+    "path": "logs/prune",
+    "kind": "write",
+    "title": "清理旧记录",
+    "confirm": "将永久删除保留期之外的生活记录，此操作不可恢复。",
+    "confirmLabel": "清理",
+    "success": "旧记录已清理",
+    "danger": true
+  },
+  "config.save": {
+    "method": "POST",
+    "path": "config/save",
+    "kind": "write",
+    "title": "保存设置",
+    "success": "设置已保存"
+  },
+  "config.reset": {
+    "method": "POST",
+    "path": "config/reset",
+    "kind": "write",
+    "title": "恢复分组默认",
+    "confirm": "把这个分组恢复为默认配置？尚未保存的修改也会一起丢弃。",
+    "confirmLabel": "恢复默认",
+    "success": "分组已恢复默认",
+    "danger": true
+  },
+  "memories.self.reset": {
+    "method": "POST",
+    "path": "memories/self/reset",
+    "kind": "write",
+    "title": "重置自我演化",
+    "confirm": "将清空 AI 自主演化出的性格微调、习惯漂移与最近惦记，恢复初始人设。此操作不可恢复。",
+    "confirmLabel": "重置",
+    "success": "自我演化已重置",
+    "danger": true
+  }
+}

@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light" data-route="canvas">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#F6F1E6" />
+    <title>生活画卷 · 常驻意识流</title>
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' fill='none'%3E%3Ccircle cx='16' cy='12.4' r='5.1' fill='%23b9827e'/%3E%3Cpath d='M3.6 21.6c4.1-2.6 8.3-2.6 12.4 0s8.3 2.6 12.4 0' stroke='%238fa58c' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E"
+    />
+    <link rel="stylesheet" href="./css/tokens.css" />
+    <link rel="stylesheet" href="./css/base.css" />
+    <link rel="stylesheet" href="./css/layout.css" />
+    <link rel="stylesheet" href="./css/components.css" />
+    <link rel="stylesheet" href="./css/pages.css" />
+    <link rel="stylesheet" href="./css/art-pass.css" />
+    <link rel="preload" as="image" href="./assets/roses-hero.webp" />
+  </head>
+  <body>
+    <div class="garden" aria-hidden="true">
+      <div class="garden__scene garden__scene--roses"></div>
+      <div class="garden__scene garden__scene--overview"></div>
+      <div class="garden__scene garden__scene--life"></div>
+      <div class="garden__scene garden__scene--settings"></div>
+      <div class="garden__veil"></div>
+    </div>
+    <div class="grain" aria-hidden="true"></div>
+
+    <div id="app">
+      <div class="boot" role="status" aria-live="polite">
+        <div class="boot__inner">
+          <svg class="boot__mark" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+            <circle cx="16" cy="12.4" r="5.1" fill="currentColor" opacity=".92" />
+            <path
+              d="M3.6 21.6c4.1-2.6 8.3-2.6 12.4 0s8.3 2.6 12.4 0"
+              stroke="currentColor"
+              stroke-width="1.7"
+              stroke-linecap="round"
+            />
+            <path
+              d="M3.6 26c4.1-2.6 8.3-2.6 12.4 0s8.3 2.6 12.4 0"
+              stroke="currentColor"
+              stroke-width="1.4"
+              stroke-linecap="round"
+              opacity=".55"
+            />
+          </svg>
+          <div class="boot__text">正在展开今天…</div>
+          <div class="boot__hint">常驻意识流 · 生活画卷</div>
+        </div>
+      </div>
+    </div>
+
+    <noscript>
+      <div class="boot">
+        <div class="boot__inner">
+          <div class="boot__text">需要启用 JavaScript 才能展开画卷</div>
+        </div>
+      </div>
+    </noscript>
+
+    <script type="module" src="./js/app.js"></script>
+  </body>
+</html>

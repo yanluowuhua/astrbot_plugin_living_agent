@@ -1,0 +1,691 @@
+/* ==========================================================================
+   Base — canvas, light, paper grain
+   ========================================================================== */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  min-height: 100%;
+  background: var(--canvas);
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  min-height: 100vh;
+  margin: 0;
+  font-family: var(--font-ui);
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.7;
+  color: var(--ink);
+  background: var(--canvas);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+  overflow-x: hidden;
+}
+
+h1,
+h2,
+h3,
+h4,
+p,
+figure,
+blockquote {
+  margin: 0;
+}
+
+ul,
+ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+a {
+  color: var(--accent-ink);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
+svg {
+  display: block;
+}
+
+::selection {
+  background: var(--accent-soft);
+  color: var(--ink);
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+/* --- ambient light ------------------------------------------------------- */
+
+.ambient {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.ambient__blob {
+  position: absolute;
+  display: block;
+  border-radius: 50%;
+  filter: blur(72px);
+  opacity: 0.62;
+  will-change: transform;
+  animation: drift 46s var(--ease) infinite alternate;
+}
+
+.ambient__blob--gold {
+  top: -18vmax;
+  left: -10vmax;
+  width: 58vmax;
+  height: 44vmax;
+  background: radial-gradient(
+    circle at 40% 40%,
+    rgba(217, 179, 108, 0.26),
+    rgba(239, 224, 200, 0.1) 58%,
+    transparent 72%
+  );
+}
+
+.ambient__blob--rose {
+  top: -14vmax;
+  right: -18vmax;
+  width: 54vmax;
+  height: 48vmax;
+  background: radial-gradient(
+    circle at 50% 50%,
+    rgba(185, 130, 126, 0.2),
+    rgba(201, 154, 154, 0.08) 60%,
+    transparent 74%
+  );
+  animation-delay: -14s;
+  animation-duration: 52s;
+}
+
+.ambient__blob--sage {
+  bottom: -26vmax;
+  left: 18vmax;
+  width: 60vmax;
+  height: 46vmax;
+  background: radial-gradient(
+    circle at 50% 50%,
+    rgba(143, 165, 140, 0.2),
+    rgba(143, 166, 178, 0.07) 60%,
+    transparent 74%
+  );
+  animation-delay: -26s;
+  animation-duration: 58s;
+}
+
+.ambient__blob--lavender {
+  bottom: -20vmax;
+  right: -8vmax;
+  width: 46vmax;
+  height: 40vmax;
+  background: radial-gradient(
+    circle at 50% 50%,
+    rgba(167, 154, 181, 0.16),
+    rgba(167, 154, 181, 0.05) 62%,
+    transparent 76%
+  );
+  animation-delay: -8s;
+  animation-duration: 62s;
+}
+
+.grain {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  opacity: 0.022;
+  mix-blend-mode: multiply;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.86' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.62'/%3E%3C/svg%3E");
+}
+
+html[data-theme="dark"] .ambient__blob {
+  opacity: 0.5;
+  filter: blur(90px);
+}
+
+html[data-theme="dark"] .ambient__blob--gold {
+  background: radial-gradient(
+    circle at 40% 40%,
+    rgba(226, 192, 136, 0.11),
+    transparent 70%
+  );
+}
+
+html[data-theme="dark"] .ambient__blob--rose {
+  background: radial-gradient(
+    circle at 50% 50%,
+    rgba(217, 166, 162, 0.13),
+    transparent 72%
+  );
+}
+
+html[data-theme="dark"] .ambient__blob--sage {
+  background: radial-gradient(
+    circle at 50% 50%,
+    rgba(159, 179, 154, 0.11),
+    transparent 72%
+  );
+}
+
+html[data-theme="dark"] .ambient__blob--lavender {
+  background: radial-gradient(
+    circle at 50% 50%,
+    rgba(183, 170, 196, 0.12),
+    transparent 74%
+  );
+}
+
+html[data-theme="dark"] .grain {
+  opacity: 0.035;
+  mix-blend-mode: screen;
+}
+
+/* --- type helpers -------------------------------------------------------- */
+
+.serif {
+  font-family: var(--font-serif);
+}
+
+.tnum {
+  font-variant-numeric: tabular-nums;
+}
+
+.kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+
+.kicker::before {
+  content: "";
+  width: 14px;
+  height: 1px;
+  background: currentColor;
+  opacity: 0.7;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.faint {
+  color: var(--faint);
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* --- scrollbars ---------------------------------------------------------- */
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+*::-webkit-scrollbar-thumb {
+  border-radius: 99px;
+  background: var(--line-strong);
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* --- motion -------------------------------------------------------------- */
+
+@keyframes drift {
+  from {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    transform: translate3d(4vmax, -3vmax, 0) scale(1.08);
+  }
+}
+
+@keyframes fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes breathe {
+  0%,
+  100% {
+    opacity: 0.55;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.12);
+  }
+}
+
+@keyframes shimmer {
+  from {
+    background-position: -180% 0;
+  }
+  to {
+    background-position: 180% 0;
+  }
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* ==========================================================================
+   Impressionist pigment layer — broken colour, brush strokes, lilies
+   ========================================================================== */
+
+.ambient {
+  background: linear-gradient(
+    180deg,
+    rgba(250, 238, 219, 0.55) 0%,
+    rgba(250, 243, 231, 0.12) 34%,
+    rgba(236, 231, 221, 0.24) 100%
+  );
+}
+
+html[data-theme="dark"] .ambient {
+  background: linear-gradient(
+    180deg,
+    rgba(30, 32, 38, 0.72) 0%,
+    rgba(20, 22, 26, 0.1) 40%,
+    rgba(16, 18, 22, 0.5) 100%
+  );
+}
+
+.impression {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  mix-blend-mode: multiply;
+  opacity: 0.95;
+}
+
+html[data-theme="dark"] .impression {
+  mix-blend-mode: screen;
+  opacity: 0.55;
+}
+
+html.is-reading .impression {
+  opacity: 1;
+}
+
+.impression__sun {
+  filter: blur(2px);
+}
+
+.impression__stroke {
+  fill: none;
+  stroke-linecap: round;
+  filter: blur(2.4px);
+}
+
+.impression__stroke--rose {
+  stroke: var(--rose);
+}
+
+.impression__stroke--sage {
+  stroke: var(--sage);
+}
+
+.impression__stroke--gold {
+  stroke: var(--gold);
+}
+
+.impression__stroke--apricot {
+  stroke: var(--apricot);
+}
+
+.impression__dab--rose {
+  fill: var(--rose);
+}
+
+.impression__dab--gold {
+  fill: var(--gold);
+}
+
+.impression__dab--apricot {
+  fill: var(--apricot);
+}
+
+.impression__dab--sage {
+  fill: var(--sage);
+}
+
+.impression__dab--moss {
+  fill: var(--moss);
+}
+
+.impression__dab--mist {
+  fill: var(--mist);
+}
+
+.impression__dab--lavender {
+  fill: var(--lavender);
+}
+
+.impression__dab--cream {
+  fill: var(--butter);
+}
+
+.impression__dabs {
+  transform-origin: 50% 42%;
+  animation: art-drift 72s var(--ease) infinite alternate;
+}
+
+.impression__lilies {
+  filter: blur(1.1px);
+}
+
+@keyframes art-drift {
+  from {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    transform: translate3d(-18px, 12px, 0) scale(1.03);
+  }
+}
+
+/* Richer washes behind the pigment layer */
+
+.ambient__blob--gold {
+  opacity: 0.74;
+}
+
+.ambient__blob--rose {
+  opacity: 0.7;
+}
+
+.ambient__blob--sage {
+  opacity: 0.68;
+}
+
+.ambient__blob--lavender {
+  opacity: 0.62;
+}
+
+html[data-theme="dark"] .ambient__blob--gold {
+  opacity: 0.56;
+}
+
+html[data-theme="dark"] .ambient__blob--rose {
+  opacity: 0.58;
+}
+
+html[data-theme="dark"] .ambient__blob--sage {
+  opacity: 0.54;
+}
+
+html[data-theme="dark"] .ambient__blob--lavender {
+  opacity: 0.52;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .impression__dabs {
+    animation: none;
+  }
+}
+
+/* ==========================================================================
+   The painted garden — public-domain Monet under the paper windows
+   ========================================================================== */
+
+.garden {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+  background: #f0eadc;
+}
+
+.garden__scene {
+  position: absolute;
+  inset: -2%;
+  background-position: center 44%;
+  background-size: cover;
+  opacity: 0;
+  filter: blur(var(--scene-blur, 1.2px)) saturate(var(--scene-saturate, 1.16))
+    brightness(var(--scene-brightness, 0.85)) contrast(1.06);
+  transform: scale(1.02);
+  animation: garden-breathe 94s var(--ease) infinite alternate;
+  will-change: transform, opacity;
+  transition: opacity 1.15s var(--ease), filter 0.7s var(--ease);
+}
+
+.garden__scene--roses {
+  background-image: url("../assets/roses-bg.webp");
+  --scene-blur: 1.2px;
+  background-position: center 40%;
+  opacity: 1;
+}
+
+.garden__scene--overview {
+  background-image: url("../assets/roses-bg-overview.webp");
+  --scene-blur: 1.6px;
+  background-position: 56% 46%;
+}
+
+.garden__scene--life {
+  background-image: url("../assets/roses-bg-life.webp");
+  --scene-blur: 1.8px;
+  background-position: 36% 56%;
+}
+
+.garden__scene--settings {
+  background-image: url("../assets/roses-bg-settings.webp");
+  --scene-blur: 1.4px;
+  background-position: 54% 58%;
+}
+
+html[data-route="overview"] .garden__scene--roses,
+html[data-route="life"] .garden__scene--roses,
+html[data-route="settings"] .garden__scene--roses {
+  opacity: 0;
+}
+
+html[data-route="overview"] .garden__scene--overview {
+  opacity: 1;
+}
+
+html[data-route="life"] .garden__scene--life {
+  opacity: 1;
+}
+
+html[data-route="settings"] .garden__scene--settings {
+  opacity: 1;
+}
+
+.garden__veil {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+      180deg,
+      rgba(216, 227, 203, 0.1) 0%,
+      rgba(218, 227, 205, 0.22) 28%,
+      rgba(227, 230, 209, 0.42) 66%,
+      rgba(229, 230, 210, 0.62) 100%
+    ),
+    radial-gradient(
+      84% 46% at 50% 0%,
+      rgba(238, 242, 223, 0.14),
+      transparent 62%
+    ),
+    radial-gradient(
+      120% 100% at 46% 34%,
+      transparent 44%,
+      rgba(28, 46, 32, 0.2) 100%
+    );
+}
+
+html[data-theme="dark"] .garden__scene {
+  --scene-brightness: 0.4;
+  --scene-saturate: 0.72;
+}
+
+html[data-theme="dark"] .garden__veil {
+  background: linear-gradient(
+      180deg,
+      rgba(18, 21, 25, 0.42) 0%,
+      rgba(18, 21, 25, 0.62) 30%,
+      rgba(17, 19, 23, 0.86) 72%,
+      rgba(16, 18, 22, 0.94) 100%
+    );
+}
+
+@keyframes garden-breathe {
+  from {
+    transform: scale(1.02) translate3d(0, 0, 0);
+  }
+  to {
+    transform: scale(1.065) translate3d(-8px, -5px, 0);
+  }
+}
+
+/* the painting is the painting; keep our own dabs very quiet */
+.ambient {
+  opacity: 0.42;
+}
+
+html[data-theme="dark"] .ambient {
+  opacity: 0.32;
+}
+
+.impression {
+  mix-blend-mode: soft-light;
+  opacity: 0.34;
+}
+
+html[data-theme="dark"] .impression {
+  mix-blend-mode: screen;
+  opacity: 0.22;
+}
+
+@media (max-width: 860px) {
+  .garden__scene {
+    animation: none;
+  }
+
+  .garden__scene--roses {
+    background-position: 62% 40%;
+    --scene-blur: 1px;
+  }
+
+  .garden__scene--overview {
+    background-position: 58% 46%;
+    --scene-blur: 1.4px;
+  }
+
+  .garden__scene--life {
+    background-position: 38% 56%;
+    --scene-blur: 1.6px;
+  }
+
+  .garden__scene--settings {
+    background-position: 56% 56%;
+    --scene-blur: 1.2px;
+  }
+
+  .garden__veil {
+      background: linear-gradient(
+        180deg,
+        rgba(216, 227, 203, 0.12) 0%,
+        rgba(218, 227, 205, 0.26) 24%,
+        rgba(227, 230, 209, 0.5) 66%,
+        rgba(229, 230, 210, 0.7) 100%
+      ),
+      radial-gradient(
+        90% 50% at 50% 0%,
+        rgba(238, 242, 223, 0.16),
+        transparent 66%
+      );
+  }
+
+}

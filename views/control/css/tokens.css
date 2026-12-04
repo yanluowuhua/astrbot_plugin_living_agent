@@ -1,0 +1,178 @@
+/* ==========================================================================
+   常驻意识流 · 生活画卷
+   Design tokens — Monet morning / warm paper / quiet light
+   ========================================================================== */
+
+:root {
+  color-scheme: light;
+
+  /* Type */
+  --font-ui: "Palatino Linotype", "Book Antiqua", "STKaiti", "Kaiti SC",
+    "KaiTi", "Kaiti TC", "Noto Serif SC", "Songti SC", serif;
+  --font-serif: "Palatino Linotype", "STKaiti", "Kaiti SC", "KaiTi",
+    "Kaiti TC", "Noto Serif SC", "Songti SC", serif;
+  --font-display: "STXingkai", "Xingkai SC", "STKaiti", "Kaiti SC", "KaiTi",
+    "Noto Serif SC", serif;
+  --font-script: "French Script MT", "Snell Roundhand", "Segoe Script",
+    "Lucida Calligraphy", "Brush Script MT", cursive;
+  --font-num: "Cambria", "Constantia", "Palatino Linotype", "Book Antiqua",
+    Georgia, serif;
+
+  /* Paper & ink */
+  --canvas: #f2ebdd;
+  --canvas-deep: #e9e0ce;
+  --paper: rgba(255, 252, 246, 0.86);
+  --paper-solid: #fbf7ef;
+  --paper-raised: rgba(255, 253, 249, 0.94);
+  --paper-veil: rgba(255, 252, 246, 0.55);
+  --ink: #3b3a33;
+  --ink-soft: #565347;
+  --muted: #5b564a;
+  --faint: #726c5f;
+  --line: rgba(74, 64, 48, 0.11);
+  --line-strong: rgba(74, 64, 48, 0.19);
+
+  /* Pigments */
+  --accent: #b9827e;
+  --accent-ink: #8e5c58;
+  --accent-soft: rgba(185, 130, 126, 0.13);
+  --accent-mist: rgba(185, 130, 126, 0.07);
+  --sage: #8fa58c;
+  --sage-ink: #5f775d;
+  --sage-soft: rgba(143, 165, 140, 0.14);
+  --rose: #c99a9a;
+  --rose-soft: rgba(201, 154, 154, 0.14);
+  --lavender: #a79ab5;
+  --lavender-soft: rgba(167, 154, 181, 0.15);
+  --mist: #8fa6b2;
+  --mist-soft: rgba(143, 166, 178, 0.14);
+  --gold: #d9b36c;
+  --gold-ink: #876728;
+  --gold-soft: rgba(217, 179, 108, 0.18);
+  --cream: #efe0c8;
+  --apricot: #dfa987;
+  --moss: #7e9375;
+  --butter: #ead9ae;
+  --periwinkle: #9c93b8;
+
+  --danger: #b05a50;
+  --danger-soft: rgba(176, 90, 80, 0.11);
+  --success: #6f8c6b;
+
+  /* Chart */
+  --chart-energy: #b08232;
+  --chart-social: #6f8c6b;
+  --chart-boredom: #8c7ba0;
+  --chart-grid: rgba(74, 64, 48, 0.09);
+  --chart-sleep: rgba(167, 154, 181, 0.2);
+  --chart-night: rgba(60, 55, 68, 0.035);
+
+  /* Elevation */
+  --shadow-card: 0 1px 2px rgba(72, 60, 44, 0.05),
+    0 24px 64px -30px rgba(90, 70, 50, 0.24);
+  --shadow-raised: 0 2px 4px rgba(72, 60, 44, 0.05),
+    0 30px 70px -30px rgba(90, 70, 50, 0.3);
+  --shadow-pop: 0 28px 90px -24px rgba(58, 46, 32, 0.38);
+  --shadow-inset: inset 0 1px 0 rgba(255, 255, 255, 0.55);
+
+  /* Frosted glass over the garden */
+  --glass-strong: rgba(250, 244, 234, 0.66);
+  --glass-medium: rgba(247, 240, 228, 0.54);
+  --glass-soft: rgba(245, 238, 226, 0.46);
+  --glass-data: rgba(250, 245, 236, 0.8);
+  --glass-border: rgba(255, 250, 240, 0.34);
+  --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.38);
+  --glass-blur: blur(52px) saturate(118%);
+  --glass-blur-sm: blur(22px) saturate(116%);
+
+  /* Shape & motion */
+  --radius-xs: 8px;
+  --radius-sm: 10px;
+  --radius-md: 12px;
+  --radius-lg: 18px;
+  --radius-card: 24px;
+  --radius-panel: 28px;
+  --ease: cubic-bezier(0.32, 0.72, 0, 1);
+  --dur: 220ms;
+  --dur-slow: 600ms;
+
+  /* Layout */
+  --sidebar-w: 236px;
+  --content-max: 1120px;
+  --page-pad: 40px;
+
+  /* Mood pigments */
+  --mood-excited: #d9b36c;
+  --mood-calm: #8fa58c;
+  --mood-tense: #c99a9a;
+  --mood-blue: #a79ab5;
+}
+
+html[data-theme="dark"] {
+  color-scheme: dark;
+
+  --canvas: #14161a;
+  --canvas-deep: #0f1114;
+  --paper: rgba(32, 34, 38, 0.76);
+  --paper-solid: #1c1e22;
+  --paper-raised: rgba(38, 40, 45, 0.94);
+  --paper-veil: rgba(30, 32, 36, 0.6);
+  --ink: #ede9e0;
+  --ink-soft: #d3cdc1;
+  --muted: #c6c2b7;
+  --faint: #a7a399;
+  --line: rgba(237, 233, 224, 0.1);
+  --line-strong: rgba(237, 233, 224, 0.18);
+
+  --accent: #d9a6a2;
+  --accent-ink: #e8bcb8;
+  --accent-soft: rgba(217, 166, 162, 0.15);
+  --accent-mist: rgba(217, 166, 162, 0.07);
+  --sage: #9fb39a;
+  --sage-ink: #b9c9b4;
+  --sage-soft: rgba(159, 179, 154, 0.15);
+  --rose: #d8a9a9;
+  --rose-soft: rgba(216, 169, 169, 0.14);
+  --lavender: #b7aac4;
+  --lavender-soft: rgba(183, 170, 196, 0.15);
+  --mist: #9fb6c2;
+  --mist-soft: rgba(159, 182, 194, 0.14);
+  --gold: #e2c088;
+  --gold-ink: #e0bf85;
+  --gold-soft: rgba(226, 192, 136, 0.14);
+  --cream: #3a352c;
+  --apricot: #e0b295;
+  --moss: #8fa486;
+  --butter: #e5d4a8;
+  --periwinkle: #b0a6c8;
+
+  --danger: #e08a7e;
+  --danger-soft: rgba(224, 138, 126, 0.14);
+  --success: #8fae89;
+
+  --chart-energy: #e2c088;
+  --chart-social: #9fb39a;
+  --chart-boredom: #b7aac4;
+  --chart-grid: rgba(237, 233, 224, 0.08);
+  --chart-sleep: rgba(183, 170, 196, 0.18);
+  --chart-night: rgba(0, 0, 0, 0.18);
+
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.32),
+    0 28px 70px -32px rgba(0, 0, 0, 0.7);
+  --shadow-raised: 0 2px 6px rgba(0, 0, 0, 0.36),
+    0 34px 80px -34px rgba(0, 0, 0, 0.75);
+  --shadow-pop: 0 32px 100px -24px rgba(0, 0, 0, 0.8);
+  --shadow-inset: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+
+  --glass-strong: rgba(38, 40, 44, 0.78);
+  --glass-medium: rgba(34, 36, 40, 0.68);
+  --glass-soft: rgba(30, 32, 36, 0.58);
+  --glass-data: rgba(38, 40, 44, 0.9);
+  --glass-border: rgba(255, 255, 255, 0.1);
+  --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+
+  --mood-excited: #e2c088;
+  --mood-calm: #9fb39a;
+  --mood-tense: #d8a9a9;
+  --mood-blue: #b7aac4;
+}

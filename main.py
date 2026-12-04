@@ -29,7 +29,7 @@ from .core.models import LifeLogEntry, now_ts
     "astrbot_plugin_living_agent",
     "ResidentConsciousness",
     "AstrBot 常驻意识流插件：24h 后台生命时钟、双环解耦与知情共玩体验",
-    "0.3.0",
+    "0.4.0",
 )
 class ResidentConsciousnessPlugin(Star):
     """Main AstrBot Star class orchestrating resident consciousness lifecycle."""
