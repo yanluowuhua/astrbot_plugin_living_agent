@@ -55,7 +55,7 @@ class HomeostasisState:
     valence: float = 0.15  # [-1.0, 1.0]
     arousal: float = 0.45  # [0.0, 1.0]
     location: str = "卧室书桌前"
-    current_action: str = "刚清醒过来，发呆放空"
+    current_action: str = "刚清醒过来"
     action_until: float = 0.0
     is_sleeping: bool = False
     awake_since: float = field(default_factory=now_ts)
@@ -149,6 +149,7 @@ class SessionProfile:
     proactive_date: str = ""
     pending_mentions: list[str] = field(default_factory=list)
     impression_summary: str = ""
+    last_seen_at: float = 0.0
     updated_at: float = field(default_factory=now_ts)
 
 

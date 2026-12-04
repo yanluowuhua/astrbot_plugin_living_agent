@@ -890,6 +890,104 @@ class HighFreedomTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(recorded[-2][0], "POST")
         self.assertEqual(recorded[-1][0], "GET")
 
+    async def test_all_prompts_are_neutral_without_behavioral_bias(self) -> None:
+        from core.attention_drift import build_attention_drift_prompt_block
+        from core.consciousness import BRAINSTEM_SYSTEM_PROMPT
+        from core.interaction import _PROACTIVE_SYSTEM_PROMPT
+        from core.reflection import (
+            CHUNK_REFLECT_PROMPT,
+            REFLECT_SYSTEM_PROMPT,
+            REFLECT_WITH_IMPRESSIONS_PROMPT,
+        )
+        from core.session_absence import wrap_absence_block
+
+        biased_phrases = (
+            "吐槽",
+            "发牢骚",
+            "犯懒",
+            "三分钟热度",
+            "半途而废",
+            "熬夜打游戏",
+            "想敷衍就短回",
+            "脑子突然亮了一下",
+            "碎碎念",
+            "补刀",
+            "插一嘴",
+            "口癖",
+            "沉迷",
+            "发呆放空",
+        )
+
+        drift_blocks = [
+            build_attention_drift_prompt_block(
+                True,
+                locale=locale,
+                drift_level=drift,
+                anchor_policy=anchor,
+                reaction_style=reaction,
+            )
+            for locale in ("zh-CN", "en-US", "ja-JP")
+            for drift in ("subtle", "active", "scattered", "wild")
+            for anchor in ("strict", "balanced", "loose")
+            for reaction in ("reserved", "natural", "lively")
+        ]
+
+        neutral_cfg = self._base_config(social={"multi_bubble_enabled": False})
+        neutral_cfg["persona"] = {
+            "role_name": "测试角色",
+            "core_tags": "",
+            "full_persona": "",
+            "playful_meta_rules": "",
+        }
+        coupler_no_bubble = InteractionCoupler(
+            FakeContext({"chat": FakeProvider(["你好"])}),
+            neutral_cfg,
+            self.storage,
+        )
+        await coupler_no_bubble.generate_proactive_text(
+            umo=UMO,
+            state=HomeostasisState(),
+            decision=parse_decision_json('{"current_action":"看书","want_to_talk":true}'),
+            recent_logs=[],
+            world_lines=["天气：晴"],
+        )
+        proactive_prompt_no_bubble = (
+            coupler_no_bubble.context.providers["chat"].calls[0]["prompt"]
+        )
+        proactive_sys_no_bubble = (
+            coupler_no_bubble.context.providers["chat"].calls[0]["system_prompt"]
+        )
+        self.assertNotIn("|||", proactive_prompt_no_bubble)
+        self.assertNotIn("|||", proactive_sys_no_bubble)
+
+        passive_patch = coupler_no_bubble.build_passive_context_patch(
+            HomeostasisState(), world_lines=["天气：晴"]
+        )
+        state_note = HomeostasisEngine().build_state_note(
+            state=HomeostasisState(),
+            recent_actions=[],
+            mind_threads=[],
+            radar=[],
+            sparks=["天气：晴"],
+        )
+
+        all_texts = [
+            BRAINSTEM_SYSTEM_PROMPT,
+            _PROACTIVE_SYSTEM_PROMPT,
+            REFLECT_SYSTEM_PROMPT,
+            REFLECT_WITH_IMPRESSIONS_PROMPT,
+            CHUNK_REFLECT_PROMPT,
+            wrap_absence_block("测试间隔"),
+            passive_patch,
+            state_note,
+            proactive_prompt_no_bubble,
+            proactive_sys_no_bubble,
+            *drift_blocks,
+        ]
+        for text in all_texts:
+            for phrase in biased_phrases:
+                self.assertNotIn(phrase, text)
+
 
 if __name__ == "__main__":
     unittest.main()

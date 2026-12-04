@@ -19,8 +19,12 @@ from .core import (
     HomeostasisEngine,
     InteractionCoupler,
     ResidentStorage,
+    SessionAbsenceTracker,
     SignalClassifier,
+    build_attention_drift_block_for_chat,
     extract_keywords,
+    infer_is_group_from_event,
+    make_temp_text_part,
 )
 from .core.models import LifeLogEntry, now_ts
 
@@ -54,7 +58,10 @@ class ResidentConsciousnessPlugin(Star):
         self.perception = BystanderBuffer()
         self.classifier = SignalClassifier()
         self.homeostasis = HomeostasisEngine(self.config)
-        self.interaction = InteractionCoupler(context, self.config, self.storage)
+        self.absence_tracker = SessionAbsenceTracker()
+        self.interaction = InteractionCoupler(
+            context, self.config, self.storage, absence_tracker=self.absence_tracker
+        )
         self.loop = ConsciousnessLoop(
             context=context,
             config=self.config,
@@ -62,6 +69,7 @@ class ResidentConsciousnessPlugin(Star):
             homeostasis=self.homeostasis,
             perception=self.perception,
             interaction=self.interaction,
+            offline_tracker=self.absence_tracker,
         )
         self._blocked_umos: set[str] = {
             str(u).strip()
@@ -80,9 +88,10 @@ class ResidentConsciousnessPlugin(Star):
         """Run one-time boot DB sync off the event loop."""
         if self._boot_synced:
             return
-        self._blocked_umos, self._known_enabled_umos = await asyncio.to_thread(
-            self._sync_sessions_on_boot
+        self._blocked_umos, self._known_enabled_umos, last_seen_map = (
+            await asyncio.to_thread(self._sync_sessions_on_boot)
         )
+        self.absence_tracker.load_from_map(last_seen_map)
         self._boot_synced = True
         logger.info(
             "ResidentConsciousness boot sync done (active_umos=%d, blocked_umos=%d).",
@@ -90,7 +99,7 @@ class ResidentConsciousnessPlugin(Star):
             len(self._blocked_umos),
         )
 
-    def _sync_sessions_on_boot(self) -> tuple[set[str], set[str]]:
+    def _sync_sessions_on_boot(self) -> tuple[set[str], set[str], dict[str, float]]:
         """Apply the configured blacklist over persisted session profiles."""
         blocked = {
             str(u).strip()
@@ -105,7 +114,8 @@ class ResidentConsciousnessPlugin(Star):
                 self.storage.set_session_enabled_sync(profile.umo, False)
             else:
                 enabled.add(profile.umo)
-        return blocked, enabled
+        last_seen_map = self.storage.load_session_last_seen_sync()
+        return blocked, enabled, last_seen_map
 
     def is_session_blocked(self, umo: str) -> bool:
         """Return True when ``umo`` is in the do-not-disturb blacklist."""
@@ -169,6 +179,13 @@ class ResidentConsciousnessPlugin(Star):
     async def terminate(self) -> None:
         """Gracefully cancel the background consciousness loop and flush SQLite."""
         await self.loop.stop()
+        batch = self.absence_tracker.pop_dirty()
+        if batch:
+            try:
+                await self.storage.batch_update_last_seen(batch)
+            except Exception as exc:  # noqa: BLE001 - best-effort shutdown flush
+                self.absence_tracker.restore_dirty(batch)
+                logger.warning("Failed to flush session last_seen on terminate: %s", exc)
 
     @filter.event_message_type(filter.EventMessageType.ALL)
     async def on_bystander_message(self, event: AstrMessageEvent) -> None:
@@ -304,9 +321,10 @@ class ResidentConsciousnessPlugin(Star):
 
     @filter.on_llm_request()
     async def on_llm_request(self, event: AstrMessageEvent, req: ProviderRequest) -> None:
-        """Inject subtle live state & self-evolution into passive replies."""
+        """Inject subtle live state, attention drift & offline gradation into passive replies."""
         if not self.config.get("enabled", True):
             return
+        await self._ensure_boot_sync()
         umo = event.unified_msg_origin
         if self.is_session_blocked(umo):
             return
@@ -316,36 +334,47 @@ class ResidentConsciousnessPlugin(Star):
         keywords = extract_keywords(msg_text, limit=4)
         await self._record_passive_life_anchor(event, umo, msg_text, keywords)
 
-        if not self.config.get("social", {}).get("enable_passive_state_injection", True):
-            return
-        memories = []
-        profile = None
-        self_profile = None
-        recalled_memories: list[str] = []
-        use_impressions = bool(
-            self.config.get("reflect", {}).get("enable_session_impressions", False)
+        if self.config.get("social", {}).get("enable_passive_state_injection", True):
+            memories = []
+            profile = None
+            self_profile = None
+            recalled_memories: list[str] = []
+            use_impressions = bool(
+                self.config.get("reflect", {}).get("enable_session_impressions", False)
+            )
+            try:
+                memories = await self.storage.get_recent_daily_memories(limit=1)
+                if use_impressions:
+                    profile = await self.storage.get_session_profile(umo)
+                self_profile = await self.storage.load_self_profile()
+                if keywords:
+                    recalled_memories = await self.storage.search_inner_memories(
+                        " ".join(keywords), limit=2
+                    )
+            except Exception as exc:  # noqa: BLE001 - context injection is best-effort
+                logger.warning("Failed to load passive context: %s", exc)
+            daily_memory = memories[0].summary if memories else ""
+            patch = self.interaction.build_passive_context_patch(
+                self.loop.state,
+                world_lines=self.loop.world.peek().as_lines(),
+                daily_memory=daily_memory,
+                session_impression=profile.impression_summary if profile else "",
+                self_profile=self_profile,
+                recalled_memories=recalled_memories,
+            )
+            req.system_prompt = f"{req.system_prompt or ''}\n\n{patch}".strip()
+
+        drift_block = build_attention_drift_block_for_chat(
+            self.config, infer_is_group_from_event(event)
         )
-        try:
-            memories = await self.storage.get_recent_daily_memories(limit=1)
-            if use_impressions:
-                profile = await self.storage.get_session_profile(umo)
-            self_profile = await self.storage.load_self_profile()
-            if keywords:
-                recalled_memories = await self.storage.search_inner_memories(
-                    " ".join(keywords), limit=2
-                )
-        except Exception as exc:  # noqa: BLE001 - context injection is best-effort
-            logger.warning("Failed to load passive context: %s", exc)
-        daily_memory = memories[0].summary if memories else ""
-        patch = self.interaction.build_passive_context_patch(
-            self.loop.state,
-            world_lines=self.loop.world.peek().as_lines(),
-            daily_memory=daily_memory,
-            session_impression=profile.impression_summary if profile else "",
-            self_profile=self_profile,
-            recalled_memories=recalled_memories,
-        )
-        req.system_prompt = f"{req.system_prompt or ''}\n\n{patch}".strip()
+        if drift_block:
+            req.system_prompt = f"{req.system_prompt or ''}\n\n{drift_block.strip()}".strip()
+
+        absence_block = self.absence_tracker.process_request(umo, self.config)
+        if absence_block:
+            extra_parts = getattr(req, "extra_user_content_parts", None)
+            if isinstance(extra_parts, list):
+                extra_parts.append(make_temp_text_part(absence_block))
 
     # ------------------------------------------------------------------
     # Admin management & debug commands (/rc ...)
@@ -378,6 +407,8 @@ class ResidentConsciousnessPlugin(Star):
             if state.is_sleeping
             else f"清醒（已连续清醒 {awake_hours:.1f} 小时）"
         )
+        drift_on = bool(self.config.get("attention_drift", {}).get("enabled", True))
+        absence_on = bool(self.config.get("session_absence", {}).get("enabled", True))
         text = (
             f"【常驻意识流状态】\n"
             f"- 后台循环：{'运行中' if self.loop.is_running else '未运行'}\n"
@@ -387,6 +418,7 @@ class ResidentConsciousnessPlugin(Star):
             f"- 情绪象限：{state.emotion_label().value} (v={state.valence:.2f}, a={state.arousal:.2f})\n"
             f"- 精力/社交/无聊：{state.energy:.2f} / {state.social_battery:.2f} / {state.boredom:.2f}\n"
             f"- 下次脉冲：{next_wake_str}\n"
+            f"- 感知增强：注意力漂移={'开启' if drift_on else '关闭'} | 会话久别感知={'开启' if absence_on else '关闭'}\n"
             f"- 活跃互动会话：{len(self._known_enabled_umos)} 个 | 黑名单屏蔽：{len(self._blocked_umos)} 个（当前会话：{'黑名单·一般回复模式' if is_blocked else '已放行接入意识流'}）"
         )
         yield event.plain_result(text)

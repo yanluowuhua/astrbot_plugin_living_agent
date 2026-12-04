@@ -670,6 +670,22 @@ const DEFAULT_CONFIG = {
     impression_max_chars: 120,
     enable_self_evolution: true,
   },
+  attention_drift: {
+    enabled: true,
+    group_enabled: true,
+    group_drift_level: "active",
+    group_anchor_policy: "balanced",
+    group_reaction_style: "natural",
+    private_enabled: true,
+    private_drift_level: "subtle",
+    private_anchor_policy: "strict",
+    private_reaction_style: "reserved",
+  },
+  session_absence: {
+    enabled: true,
+    min_interval_seconds: 3600.0,
+    repeat_rounds: 3,
+  },
   debug: {
     dry_run: true,
     log_heartbeat: false,

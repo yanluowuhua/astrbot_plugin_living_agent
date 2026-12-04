@@ -83,6 +83,7 @@ CREATE TABLE IF NOT EXISTS session_profiles (
     proactive_date TEXT NOT NULL DEFAULT '',
     pending_mentions TEXT NOT NULL DEFAULT '[]',
     impression_summary TEXT NOT NULL DEFAULT '',
+    last_seen_at REAL NOT NULL DEFAULT 0.0,
     updated_at REAL NOT NULL
 );
 
@@ -141,6 +142,14 @@ class ResidentStorage:
             if "awake_since" not in cols:
                 conn.execute(
                     "ALTER TABLE agent_state ADD COLUMN awake_since REAL NOT NULL DEFAULT 0.0"
+                )
+            session_cols = {
+                row["name"]
+                for row in conn.execute("PRAGMA table_info(session_profiles)").fetchall()
+            }
+            if "last_seen_at" not in session_cols:
+                conn.execute(
+                    "ALTER TABLE session_profiles ADD COLUMN last_seen_at REAL NOT NULL DEFAULT 0.0"
                 )
 
     async def init_db(self) -> None:
@@ -595,6 +604,7 @@ class ResidentStorage:
             proactive_date=str(row["proactive_date"]),
             pending_mentions=[str(item) for item in pending],
             impression_summary=str(row["impression_summary"]),
+            last_seen_at=float(row["last_seen_at"]) if "last_seen_at" in row.keys() else 0.0,
             updated_at=float(row["updated_at"]),
         )
 
@@ -616,8 +626,8 @@ class ResidentStorage:
                 INSERT INTO session_profiles (
                     umo, enabled, intimacy, last_proactive_at,
                     proactive_count_today, proactive_date,
-                    pending_mentions, impression_summary, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    pending_mentions, impression_summary, last_seen_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(umo) DO UPDATE SET
                     enabled = excluded.enabled,
                     intimacy = excluded.intimacy,
@@ -626,6 +636,10 @@ class ResidentStorage:
                     proactive_date = excluded.proactive_date,
                     pending_mentions = excluded.pending_mentions,
                     impression_summary = excluded.impression_summary,
+                    last_seen_at = CASE
+                        WHEN excluded.last_seen_at > 0 THEN excluded.last_seen_at
+                        ELSE session_profiles.last_seen_at
+                    END,
                     updated_at = excluded.updated_at
                 """,
                 (
@@ -637,6 +651,7 @@ class ResidentStorage:
                     profile.proactive_date,
                     pending_json,
                     profile.impression_summary,
+                    profile.last_seen_at,
                     profile.updated_at,
                 ),
             )
@@ -678,6 +693,47 @@ class ResidentStorage:
             return
         profile.pending_mentions = []
         self.upsert_session_profile_sync(profile)
+
+    def load_session_last_seen_sync(self) -> dict[str, float]:
+        """Return persisted ``{umo: last_seen_at}`` for all sessions with recorded activity."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT umo, last_seen_at FROM session_profiles WHERE last_seen_at > 0"
+            ).fetchall()
+        return {str(r["umo"]): float(r["last_seen_at"]) for r in rows}
+
+    def batch_update_last_seen_sync(self, updates: dict[str, float]) -> None:
+        """Persist batched ``last_seen_at`` timestamps in a single transaction."""
+        if not updates:
+            return
+        now = now_ts()
+        params = [
+            (str(umo), float(ts), now)
+            for umo, ts in updates.items()
+            if str(umo).strip() and float(ts) > 0.0
+        ]
+        if not params:
+            return
+        with self._connect() as conn:
+            conn.executemany(
+                """
+                INSERT INTO session_profiles (umo, last_seen_at, updated_at)
+                VALUES (?, ?, ?)
+                ON CONFLICT(umo) DO UPDATE SET
+                    last_seen_at = MAX(session_profiles.last_seen_at, excluded.last_seen_at)
+                """,
+                params,
+            )
+
+    async def load_session_last_seen(self) -> dict[str, float]:
+        async with self._lock:
+            return await asyncio.to_thread(self.load_session_last_seen_sync)
+
+    async def batch_update_last_seen(self, updates: dict[str, float]) -> None:
+        if not updates:
+            return
+        async with self._lock:
+            await asyncio.to_thread(self.batch_update_last_seen_sync, updates)
 
     async def get_session_profile(self, umo: str) -> SessionProfile | None:
         async with self._lock:
