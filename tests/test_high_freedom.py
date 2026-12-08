@@ -13,13 +13,11 @@ from core.homeostasis import HomeostasisEngine
 from core.interaction import InteractionCoupler
 from core.llm import resolve_native_persona
 from core.models import (
-    AgentSelfProfile,
     BystanderMessage,
     HomeostasisState,
     LifeLogEntry,
     LifeMemory,
     SessionProfile,
-    SessionRadarSummary,
     now_ts,
 )
 from core.perception import BystanderBuffer
@@ -38,7 +36,7 @@ from tests.test_m2_m3 import (
     install_fake_astrbot_event,
     restore_modules,
 )
-from tests.test_m5 import FakeHttp, RSS_XML
+from tests.test_m5 import RSS_XML, FakeHttp
 
 UMO = "qq:GroupMessage:2001"
 
@@ -50,6 +48,9 @@ class HighFreedomTests(unittest.IsolatedAsyncioTestCase):
         self.storage = ResidentStorage(Path(self.tmp.name) / "freedom.db")
         await self.storage.init_db()
         await self.storage.set_session_enabled(UMO, True)
+        await self.storage.save_state(
+            HomeostasisState(location="客厅", current_action="看书")
+        )
 
     def _base_config(self, **overrides) -> dict:
         cfg = {
@@ -155,7 +156,9 @@ class HighFreedomTests(unittest.IsolatedAsyncioTestCase):
             ensure_ascii=False,
         )
         chat.responses = [clear_json]
-        await engine.reflect_now(HomeostasisState(), local_dt=datetime.now(), force=True)
+        await engine.reflect_now(
+            HomeostasisState(), local_dt=datetime.now(), force=True
+        )
         updated = await self.storage.load_self_profile()
         self.assertEqual(updated.current_obsessions, "")
         self.assertIn("懒散毒舌", updated.evolved_traits)
@@ -222,7 +225,9 @@ class HighFreedomTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_autonomous_explore_query_searches_world_and_logs(self) -> None:
         await self.storage.append_life_log(
-            LifeLogEntry(location="卧室", action="搜八卦", inner_thought="听说某明星刚上热搜")
+            LifeLogEntry(
+                location="卧室", action="搜八卦", inner_thought="听说某明星刚上热搜"
+            )
         )
         http = FakeHttp({"example.com/feed.xml": RSS_XML})
         world = WorldSparkProvider(
@@ -268,7 +273,9 @@ class HighFreedomTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("过往经历", chat_prompt)
 
     async def test_unlimited_daily_limit_and_awake_free_will_deferral(self) -> None:
-        cfg = self._base_config(social={"group_cooldown_minutes": 0, "daily_proactive_limit": -1})
+        cfg = self._base_config(
+            social={"group_cooldown_minutes": 0, "daily_proactive_limit": -1}
+        )
         coupler = InteractionCoupler(None, cfg, self.storage)
         profile = SessionProfile(
             umo=UMO,
@@ -290,14 +297,18 @@ class HighFreedomTests(unittest.IsolatedAsyncioTestCase):
             current_action="打Boss",
             action_until=now_ts() + 600,
         )
-        reply_now_focus, _ = coupler.evaluate_awake_reply_disposition(focused, is_group=True)
+        reply_now_focus, _ = coupler.evaluate_awake_reply_disposition(
+            focused, is_group=True
+        )
         self.assertFalse(reply_now_focus)
 
         disabled_cfg = self._base_config(social={"free_will_reply": False})
         coupler_off = InteractionCoupler(None, disabled_cfg, self.storage)
         self.assertTrue(coupler_off.evaluate_awake_reply_disposition(low_battery)[0])
 
-    async def test_native_astrbot_persona_is_used_without_plugin_persona_config(self) -> None:
+    async def test_native_astrbot_persona_is_used_without_plugin_persona_config(
+        self,
+    ) -> None:
         class FakePersonaManager:
             def __init__(self, selected_id: str | None, name: str, prompt: str) -> None:
                 self.selected_id = selected_id
@@ -439,7 +450,7 @@ class HighFreedomTests(unittest.IsolatedAsyncioTestCase):
                 @staticmethod
                 def command_group(*args, **kwargs):
                     def decorator(fn):
-                        fn.command = lambda *a, **kw: (lambda sub: sub)
+                        fn.command = lambda *a, **kw: lambda sub: sub
                         return fn
 
                     return decorator
@@ -463,7 +474,7 @@ class HighFreedomTests(unittest.IsolatedAsyncioTestCase):
             star_mod.Context = object
             star_mod.Star = _Star
             star_mod.StarTools = _StarTools
-            star_mod.register = lambda *args, **kwargs: (lambda cls: cls)
+            star_mod.register = lambda *args, **kwargs: lambda cls: cls
 
             sys.modules["astrbot"] = astrbot_mod
             sys.modules["astrbot.api"] = api_mod
@@ -473,7 +484,9 @@ class HighFreedomTests(unittest.IsolatedAsyncioTestCase):
 
             repo_root = Path(__file__).resolve().parent.parent
             pkg_name = "astrbot_plugin_living_agent"
-            pkg_spec = importlib.util.spec_from_loader(pkg_name, loader=None, is_package=True)
+            pkg_spec = importlib.util.spec_from_loader(
+                pkg_name, loader=None, is_package=True
+            )
             assert pkg_spec is not None
             pkg_spec.submodule_search_locations = [str(repo_root)]
             pkg_mod = importlib.util.module_from_spec(pkg_spec)
@@ -500,6 +513,7 @@ class HighFreedomTests(unittest.IsolatedAsyncioTestCase):
                         "blocked_umos": [blocked_umo],
                         "sleep_suppress_replies": True,
                     },
+                    "debug": {"dry_run": False},
                 },
             )
 
@@ -522,6 +536,9 @@ class HighFreedomTests(unittest.IsolatedAsyncioTestCase):
                 def stop_event(self) -> None:
                     self.stopped = True
 
+                async def send(self, message) -> None:
+                    return None
+
             class FakeReq:
                 def __init__(self) -> None:
                     self.system_prompt = "BASE"
@@ -529,6 +546,8 @@ class HighFreedomTests(unittest.IsolatedAsyncioTestCase):
             async def _run() -> None:
                 await plugin._ensure_boot_sync()
                 plugin.loop.state.is_sleeping = True
+                plugin.loop.state.location = "卧室"
+                plugin.loop.state.current_action = "睡觉"
 
                 # 1. Blacklisted session goes straight through normal reply flow:
                 # not captured, not stopped even during sleep @, no prompt patch.
@@ -537,7 +556,9 @@ class HighFreedomTests(unittest.IsolatedAsyncioTestCase):
                 self.assertFalse(ev_blocked.stopped)
                 blocked_profile = await plugin.storage.get_session_profile(blocked_umo)
                 self.assertTrue(blocked_profile is None or not blocked_profile.enabled)
-                self.assertEqual(plugin.perception.consume_radar([blocked_umo])[0].message_count, 0)
+                self.assertEqual(
+                    plugin.perception.consume_radar([blocked_umo])[0].message_count, 0
+                )
 
                 req_blocked = FakeReq()
                 await plugin.on_llm_request(ev_blocked, req_blocked)
@@ -558,8 +579,12 @@ class HighFreedomTests(unittest.IsolatedAsyncioTestCase):
                 await plugin.on_llm_request(ev_open_chat, req_open)
                 self.assertIn("[后台生活背景音", req_open.system_prompt)
 
-                # 3. Passive anchor recorded once (throttled on immediate repeat)
+                # 3. Passive anchors require a successful send and remain throttled.
                 await plugin.on_llm_request(ev_open_chat, req_open)
+                self.assertEqual(
+                    await plugin.storage.get_recent_life_logs(limit=10), []
+                )
+                await ev_open_chat.send(type("Chain", (), {"chain": ["reply"]})())
                 all_logs = await plugin.storage.get_recent_life_logs(limit=10)
                 anchors = [log for log in all_logs if log.target_umo == open_umo]
                 self.assertEqual(len(anchors), 1)
@@ -589,27 +614,49 @@ class HighFreedomTests(unittest.IsolatedAsyncioTestCase):
                 else:
                     sys.modules[k] = v
 
-    async def test_inner_life_memories_conflict_free_and_associative_recall(self) -> None:
+    async def test_inner_life_memories_conflict_free_and_associative_recall(
+        self,
+    ) -> None:
         # Conflict-free default: enable_session_impressions=False does not touch session impressions
+        local_dt = datetime(2026, 12, 6, 23)
         await self.storage.append_life_log(
-            LifeLogEntry(location="天台", action="淋雨发呆", inner_thought="半夜下暴雨突然想通了一些事")
+            LifeLogEntry(
+                created_at=local_dt.replace(hour=12).timestamp(),
+                location="天台",
+                action="淋雨发呆",
+                inner_thought="半夜下暴雨突然想通了一些事",
+            )
         )
         reflect_json = json.dumps(
             {
                 "daily_memory": "半夜在天台淋雨，突然没那么焦虑了。",
                 "life_memories": [
-                    {"content": "半夜天台暴雨夜彻底想通了一件纠结很久的事", "salience": 0.9, "kind": "turning_point"},
-                    {"content": "半夜天台暴雨夜彻底想通了一件纠结很久的事", "salience": 0.95, "kind": "turning_point"},
+                    {
+                        "content": "半夜天台暴雨夜彻底想通了一件纠结很久的事",
+                        "salience": 0.9,
+                        "kind": "turning_point",
+                    },
+                    {
+                        "content": "半夜天台暴雨夜彻底想通了一件纠结很久的事",
+                        "salience": 0.95,
+                        "kind": "turning_point",
+                    },
                 ],
                 "impressions": [{"umo": UMO, "summary": "不应该被写入的用户印象"}],
-                "self_evolution": {"traits": "心态更松弛了", "habits": "", "obsessions": ""},
+                "self_evolution": {
+                    "traits": "心态更松弛了",
+                    "habits": "",
+                    "obsessions": "",
+                },
             },
             ensure_ascii=False,
         )
         chat = FakeProvider([reflect_json], token_cost=22)
-        cfg = self._base_config(reflect={"enabled": True, "enable_session_impressions": False})
+        cfg = self._base_config(
+            reflect={"enabled": True, "enable_session_impressions": False}
+        )
         engine = ReflectionEngine(FakeContext({"chat": chat}), cfg, self.storage)
-        ok = await engine.reflect_now(HomeostasisState(), local_dt=datetime.now())
+        ok = await engine.reflect_now(HomeostasisState(), local_dt=local_dt)
         self.assertTrue(ok)
 
         # User impressions must remain untouched (empty) in conflict-free mode
@@ -624,8 +671,12 @@ class HighFreedomTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("暴雨", memories[0].content)
 
         # Salience pruning keeps highest-salience items within max_items
-        await self.storage.add_life_memory(LifeMemory(content="普通琐事A", salience=0.2), max_items=2)
-        await self.storage.add_life_memory(LifeMemory(content="重要转折B", salience=0.8), max_items=2)
+        await self.storage.add_life_memory(
+            LifeMemory(content="普通琐事A", salience=0.2), max_items=2
+        )
+        await self.storage.add_life_memory(
+            LifeMemory(content="重要转折B", salience=0.8), max_items=2
+        )
         kept = await self.storage.list_life_memories(limit=5)
         self.assertEqual(len(kept), 2)
         self.assertNotIn("普通琐事A", [m.content for m in kept])
@@ -646,7 +697,9 @@ class HighFreedomTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("[自身生命印记]", note)
 
         # Passive context patch includes associative inner memories without conflicting impressions
-        patch = InteractionCoupler(FakeContext(), cfg, self.storage).build_passive_context_patch(
+        patch = InteractionCoupler(
+            FakeContext(), cfg, self.storage
+        ).build_passive_context_patch(
             HomeostasisState(),
             recalled_memories=hits,
         )
@@ -658,9 +711,21 @@ class HighFreedomTests(unittest.IsolatedAsyncioTestCase):
         t0 = base_dt.timestamp()
         # 1. Idle logs get compacted, while interactive anchors/speech stay separate
         raw_logs = [
-            LifeLogEntry(created_at=t0, location="卧室", action="发呆", inner_thought="刚醒"),
-            LifeLogEntry(created_at=t0 + 600, location="卧室", action="发呆", inner_thought="还在赖床"),
-            LifeLogEntry(created_at=t0 + 1200, location="卧室", action="发呆", inner_thought="准备起来"),
+            LifeLogEntry(
+                created_at=t0, location="卧室", action="发呆", inner_thought="刚醒"
+            ),
+            LifeLogEntry(
+                created_at=t0 + 600,
+                location="卧室",
+                action="发呆",
+                inner_thought="还在赖床",
+            ),
+            LifeLogEntry(
+                created_at=t0 + 1200,
+                location="卧室",
+                action="发呆",
+                inner_thought="准备起来",
+            ),
             LifeLogEntry(
                 created_at=t0 + 1800,
                 location="卧室",
@@ -689,18 +754,25 @@ class HighFreedomTests(unittest.IsolatedAsyncioTestCase):
         # First chunk should split right at the scene switch (3 items in 卧室), not mid-客厅!
         self.assertEqual([e.location for e in chunks[0]], ["卧室", "卧室", "卧室"])
 
-        # 3. End-to-end Map-Reduce reflection with overlap + partial failure survival
+        # 3. End-to-end Map-Reduce reflection with model-generated chunk summaries.
         for idx, entry in enumerate(episode_logs):
             await self.storage.append_life_log(entry)
 
         # Configure chunk_max_items=3 -> 3 chunks (Map x3) + 1 Reduce = 4 calls.
-        # Make chunk 1 fail JSON to verify deterministic chunk fallback!
         map_reduce_responses = [
-            "NOT JSON CHUNK 1",
+            json.dumps(
+                {"chunk_summary": "上午事件：在卧室准备起床。"}, ensure_ascii=False
+            ),
             json.dumps(
                 {
                     "chunk_summary": "中午在客厅歇了会儿。",
-                    "life_memories": [{"content": "中午决定好好休息", "salience": 0.85, "kind": "milestone"}],
+                    "life_memories": [
+                        {
+                            "content": "中午决定好好休息",
+                            "salience": 0.85,
+                            "kind": "milestone",
+                        }
+                    ],
                     "evolution_hints": "午后更慵懒了",
                 },
                 ensure_ascii=False,
@@ -716,8 +788,18 @@ class HighFreedomTests(unittest.IsolatedAsyncioTestCase):
             json.dumps(
                 {
                     "daily_memory": "上午在卧室磨蹭，中午去客厅休息，晚上终于回血了。",
-                    "life_memories": [{"content": "中午决定好好休息", "salience": 0.85, "kind": "milestone"}],
-                    "self_evolution": {"traits": "更松弛从容", "habits": "", "obsessions": ""},
+                    "life_memories": [
+                        {
+                            "content": "中午决定好好休息",
+                            "salience": 0.85,
+                            "kind": "milestone",
+                        }
+                    ],
+                    "self_evolution": {
+                        "traits": "更松弛从容",
+                        "habits": "",
+                        "obsessions": "",
+                    },
                 },
                 ensure_ascii=False,
             ),
@@ -743,7 +825,7 @@ class HighFreedomTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(chat.calls), 4)
         # Chunk 2 received 2-item overlap from chunk 1
         self.assertIn("[上文前情", chat.calls[1]["prompt"])
-        # Reduce received all 3 time segments including morning fallback + afternoon + evening
+        # Reduce received all 3 model-generated time segments.
         reduce_prompt = chat.calls[3]["prompt"]
         self.assertIn("上午事件", reduce_prompt)
         self.assertIn("中午在客厅", reduce_prompt)
@@ -755,7 +837,9 @@ class HighFreedomTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("晚上终于回血了", saved_mem.summary)
         milestones = await self.storage.list_life_memories(limit=5)
         self.assertEqual(milestones[0].content, "中午决定好好休息")
-        self.assertEqual((await self.storage.load_self_profile()).evolved_traits, "更松弛从容")
+        self.assertEqual(
+            (await self.storage.load_self_profile()).evolved_traits, "更松弛从容"
+        )
 
     async def test_universal_search_api_replaces_rss_across_formats(self) -> None:
         recorded: list[tuple[str, str, dict[str, str], dict | None]] = []
@@ -789,7 +873,9 @@ class HighFreedomTests(unittest.IsolatedAsyncioTestCase):
             if "fallback405.example" in url:
                 if method == "POST":
                     return 405, "Method Not Allowed"
-                return 200, json.dumps({"answer": "降级GET成功拿到摘要"}, ensure_ascii=False)
+                return 200, json.dumps(
+                    {"answer": "降级GET成功拿到摘要"}, ensure_ascii=False
+                )
             return 200, json.dumps(
                 {"results": [{"title": "Tavily新闻", "content": "AI新动态"}]},
                 ensure_ascii=False,
@@ -810,14 +896,16 @@ class HighFreedomTests(unittest.IsolatedAsyncioTestCase):
                 "request_timeout_seconds": 5,
             }
         )
-        world = WorldSparkProvider(cfg_tavily, http_requester=fake_requester, clock=lambda: 1000.0)
+        world = WorldSparkProvider(
+            cfg_tavily, http_requester=fake_requester, clock=lambda: 1000.0
+        )
         ctx1 = await world.refresh()
         self.assertEqual(ctx1.sparks, ["Tavily新闻 — AI新动态"])
         self.assertEqual(recorded[-1][0], "POST")
         self.assertEqual(recorded[-1][2]["Authorization"], "Bearer tvly-test-key")
         self.assertEqual(recorded[-1][3]["query"], "AI")
 
-        ctx2 = await world.refresh()
+        await world.refresh()
         self.assertEqual(recorded[-1][3]["query"], "游戏")
 
         # 2. On-demand explore via search_sparks (Bocha nested format)
@@ -947,16 +1035,18 @@ class HighFreedomTests(unittest.IsolatedAsyncioTestCase):
         await coupler_no_bubble.generate_proactive_text(
             umo=UMO,
             state=HomeostasisState(),
-            decision=parse_decision_json('{"current_action":"看书","want_to_talk":true}'),
+            decision=parse_decision_json(
+                '{"current_action":"看书","want_to_talk":true}'
+            ),
             recent_logs=[],
             world_lines=["天气：晴"],
         )
-        proactive_prompt_no_bubble = (
-            coupler_no_bubble.context.providers["chat"].calls[0]["prompt"]
-        )
-        proactive_sys_no_bubble = (
-            coupler_no_bubble.context.providers["chat"].calls[0]["system_prompt"]
-        )
+        proactive_prompt_no_bubble = coupler_no_bubble.context.providers["chat"].calls[
+            0
+        ]["prompt"]
+        proactive_sys_no_bubble = coupler_no_bubble.context.providers["chat"].calls[0][
+            "system_prompt"
+        ]
         self.assertNotIn("|||", proactive_prompt_no_bubble)
         self.assertNotIn("|||", proactive_sys_no_bubble)
 

@@ -70,7 +70,7 @@ export function mount(outlet) {
           "div",
           { class: "card", style: { marginTop: "28px" } },
           emptyState({
-            title: "生活流没有打开",
+            title: "数据获取失败",
             body: error.message || "请稍后重试。",
             iconName: "cloudSun",
           })

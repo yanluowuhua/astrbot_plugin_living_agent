@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, time as dt_time
+from datetime import datetime
+from datetime import time as dt_time
 from pathlib import Path
 from typing import Any
 
@@ -27,6 +28,7 @@ from .core import (
     make_temp_text_part,
 )
 from .core.models import LifeLogEntry, now_ts
+from .core.page_api import PluginPageApi
 
 
 @register(
@@ -79,6 +81,8 @@ class ResidentConsciousnessPlugin(Star):
         self._known_enabled_umos: set[str] = set()
         self._last_passive_anchor_at: dict[str, float] = {}
         self._boot_synced = False
+        self.page_api = PluginPageApi(self)
+        self.page_api.register()
         logger.info(
             "ResidentConsciousnessPlugin constructed (db=%s); awaiting activation.",
             self.storage.db_path,
@@ -88,9 +92,11 @@ class ResidentConsciousnessPlugin(Star):
         """Run one-time boot DB sync off the event loop."""
         if self._boot_synced:
             return
-        self._blocked_umos, self._known_enabled_umos, last_seen_map = (
-            await asyncio.to_thread(self._sync_sessions_on_boot)
-        )
+        (
+            self._blocked_umos,
+            self._known_enabled_umos,
+            last_seen_map,
+        ) = await asyncio.to_thread(self._sync_sessions_on_boot)
         self.absence_tracker.load_from_map(last_seen_map)
         self._boot_synced = True
         logger.info(
@@ -185,7 +191,9 @@ class ResidentConsciousnessPlugin(Star):
                 await self.storage.batch_update_last_seen(batch)
             except Exception as exc:  # noqa: BLE001 - best-effort shutdown flush
                 self.absence_tracker.restore_dirty(batch)
-                logger.warning("Failed to flush session last_seen on terminate: %s", exc)
+                logger.warning(
+                    "Failed to flush session last_seen on terminate: %s", exc
+                )
 
     @filter.event_message_type(filter.EventMessageType.ALL)
     async def on_bystander_message(self, event: AstrMessageEvent) -> None:
@@ -208,7 +216,18 @@ class ResidentConsciousnessPlugin(Star):
             is_group=bool(event.get_group_id()),
         )
         self.perception.push(msg)
-        if msg.is_at_bot:
+        try:
+            sends_enabled = (
+                int(self.config.get("social", {}).get("daily_proactive_limit", 3)) != 0
+            )
+        except (TypeError, ValueError):
+            sends_enabled = True
+        can_defer = (
+            self.loop.state.is_initialized
+            and sends_enabled
+            and not self.config.get("debug", {}).get("dry_run", True)
+        )
+        if msg.is_at_bot and can_defer:
             is_admin_cmd = self._is_command_text(msg.text) and self._is_admin_event(
                 event
             )
@@ -217,9 +236,7 @@ class ResidentConsciousnessPlugin(Star):
                 # AI 自主睡眠期间被 @：先挂进待办，等醒来后的心跳补回。
                 # 管理员指令仍然放行，避免夜里无法运维。
                 suppress = bool(
-                    self.config.get("social", {}).get(
-                        "sleep_suppress_replies", True
-                    )
+                    self.config.get("social", {}).get("sleep_suppress_replies", True)
                 )
                 if suppress and not is_admin_cmd:
                     try:
@@ -245,9 +262,7 @@ class ResidentConsciousnessPlugin(Star):
                             "Failed to defer awake mention for %s: %s", umo, exc
                         )
                     else:
-                        logger.debug(
-                            "Awake @ deferred for %s: %s", umo, defer_reason
-                        )
+                        logger.debug("Awake @ deferred for %s: %s", umo, defer_reason)
                         event.stop_event()
                 else:
                     # 即刻回复时清掉旧的待办，避免后续重复补回。
@@ -259,6 +274,8 @@ class ResidentConsciousnessPlugin(Star):
                         )
         deltas = self.classifier.classify(msg)
         state = self.loop.state
+        if not state.is_initialized:
+            return
         state.boredom += deltas.get("boredom", 0.0)
         state.arousal += deltas.get("arousal", 0.0)
         state.valence += deltas.get("valence", 0.0)
@@ -273,6 +290,8 @@ class ResidentConsciousnessPlugin(Star):
         keywords: list[str],
     ) -> None:
         """Record a throttled AI-perspective anchor in life_logs for passive replies."""
+        if not self.loop.state.is_initialized:
+            return
         if not msg_text.strip() or self._is_command_text(msg_text):
             return
         try:
@@ -289,7 +308,6 @@ class ResidentConsciousnessPlugin(Star):
         if last_at > 0.0 and (now - last_at) < cooldown_min * 60.0:
             return
 
-        self._last_passive_anchor_at[umo] = now
         state = self.loop.state
         is_group = False
         getter = getattr(event, "get_group_id", None)
@@ -305,8 +323,7 @@ class ResidentConsciousnessPlugin(Star):
             location=state.location,
             action=f"在{scene_label}聊了会「{topic}」"[:80],
             inner_thought=(
-                f"({umo}) 当时心情{state.emotion_label().value}，"
-                f"精力{state.energy:.0%}"
+                f"({umo}) 当时心情{state.emotion_label().value}，精力{state.energy:.0%}"
             )[:300],
             mood_label=state.emotion_label().value,
             want_to_talk=False,
@@ -316,11 +333,14 @@ class ResidentConsciousnessPlugin(Star):
         )
         try:
             await self.storage.append_life_log(entry)
+            self._last_passive_anchor_at[umo] = now
         except Exception as exc:  # noqa: BLE001 - anchor is best-effort
             logger.debug("Failed to record passive life anchor for %s: %s", umo, exc)
 
     @filter.on_llm_request()
-    async def on_llm_request(self, event: AstrMessageEvent, req: ProviderRequest) -> None:
+    async def on_llm_request(
+        self, event: AstrMessageEvent, req: ProviderRequest
+    ) -> None:
         """Inject subtle live state, attention drift & offline gradation into passive replies."""
         if not self.config.get("enabled", True):
             return
@@ -332,9 +352,82 @@ class ResidentConsciousnessPlugin(Star):
 
         msg_text = str(getattr(event, "message_str", "") or "")
         keywords = extract_keywords(msg_text, limit=4)
-        await self._record_passive_life_anchor(event, umo, msg_text, keywords)
+        # The host's after_message_sent hook can run even after adapter errors.
+        # Commit only after the adapter's actual send coroutine succeeds. Keep
+        # candidates on the event so failed requests leave no database row or
+        # global pending entries, and repeated LLM turns do not wrap send again.
+        event._rc_anchor_candidate = (umo, msg_text, keywords)
+        if not getattr(event, "_rc_anchor_wrapped", False):
+            original_send = getattr(event, "send", None)
+            if callable(original_send):
 
-        if self.config.get("social", {}).get("enable_passive_state_injection", True):
+                async def confirmed_send(message, *args, **kwargs):
+                    try:
+                        result = await original_send(message, *args, **kwargs)
+                    except BaseException:
+                        event._rc_anchor_candidate = None
+                        raise
+                    candidate = getattr(event, "_rc_anchor_candidate", None)
+                    if (
+                        result is not False
+                        and candidate
+                        and getattr(message, "chain", None)
+                        and not getattr(event, "_rc_anchor_streaming", False)
+                    ):
+                        event._rc_anchor_candidate = None
+                        if self.config.get(
+                            "enabled", True
+                        ) and not self.is_session_blocked(candidate[0]):
+                            await self._record_passive_life_anchor(event, *candidate)
+                    return result
+
+                event.send = confirmed_send
+            original_stream = getattr(event, "send_streaming", None)
+            if callable(original_stream):
+
+                async def confirmed_stream(stream, *args, **kwargs):
+                    has_content = False
+
+                    async def observed_stream():
+                        nonlocal has_content
+                        async for chunk in stream:
+                            if getattr(chunk, "chain", None) and getattr(
+                                chunk, "type", ""
+                            ) not in {
+                                "break",
+                                "reasoning",
+                                "audio_chunk",
+                                "tool_call",
+                                "agent_stats",
+                            }:
+                                has_content = True
+                            yield chunk
+
+                    event._rc_anchor_streaming = True
+                    try:
+                        result = await original_stream(
+                            observed_stream(), *args, **kwargs
+                        )
+                    except BaseException:
+                        event._rc_anchor_candidate = None
+                        raise
+                    finally:
+                        event._rc_anchor_streaming = False
+                    candidate = getattr(event, "_rc_anchor_candidate", None)
+                    if has_content and candidate and result is not False:
+                        event._rc_anchor_candidate = None
+                        if self.config.get(
+                            "enabled", True
+                        ) and not self.is_session_blocked(candidate[0]):
+                            await self._record_passive_life_anchor(event, *candidate)
+                    return result
+
+                event.send_streaming = confirmed_stream
+            event._rc_anchor_wrapped = True
+
+        if self.loop.state.is_initialized and self.config.get("social", {}).get(
+            "enable_passive_state_injection", True
+        ):
             memories = []
             profile = None
             self_profile = None
@@ -368,7 +461,9 @@ class ResidentConsciousnessPlugin(Star):
             self.config, infer_is_group_from_event(event)
         )
         if drift_block:
-            req.system_prompt = f"{req.system_prompt or ''}\n\n{drift_block.strip()}".strip()
+            req.system_prompt = (
+                f"{req.system_prompt or ''}\n\n{drift_block.strip()}".strip()
+            )
 
         absence_block = self.absence_tracker.process_request(umo, self.config)
         if absence_block:
@@ -392,6 +487,11 @@ class ResidentConsciousnessPlugin(Star):
         state = self.loop.state
         umo = event.unified_msg_origin
         is_blocked = self.is_session_blocked(umo)
+        if not state.is_initialized:
+            yield event.plain_result(
+                "【常驻意识流状态】\n等待模型依据当前人格生成首次状态，尚未开始生活演进。"
+            )
+            return
         next_wake_str = (
             datetime.fromtimestamp(state.next_wake_at).strftime("%H:%M:%S")
             if state.next_wake_at > 0
@@ -434,7 +534,11 @@ class ResidentConsciousnessPlugin(Star):
             self._known_enabled_umos.add(umo)
 
         social_cfg = self.config.setdefault("social", {})
-        items = [str(u).strip() for u in (social_cfg.get("blocked_umos") or []) if str(u).strip()]
+        items = [
+            str(u).strip()
+            for u in (social_cfg.get("blocked_umos") or [])
+            if str(u).strip()
+        ]
         if blocked and umo not in items:
             items.append(umo)
         elif not blocked:
@@ -466,7 +570,9 @@ class ResidentConsciousnessPlugin(Star):
         """兼容指令：移出黑名单并接入常驻意识流（等同 /rc unmute）。"""
         umo = event.unified_msg_origin
         await self._set_session_blocked(umo, False)
-        yield event.plain_result(f"已放行会话 `{umo}` 接入常驻意识流（默认已放行所有互动会话）。")
+        yield event.plain_result(
+            f"已放行会话 `{umo}` 接入常驻意识流（默认已放行所有互动会话）。"
+        )
 
     @_ADMIN_ONLY
     @rc.command("unbind")
@@ -481,6 +587,11 @@ class ResidentConsciousnessPlugin(Star):
     async def rc_tick(self, event: AstrMessageEvent):
         """手动触发一次脉冲心跳（调试用）。"""
         woke = await self.loop.run_once(force_wake=True)
+        if not woke:
+            yield event.plain_result(
+                "模型本次未返回有效状态，未生成生活记录；请检查提供商配置与运行日志。"
+            )
+            return
         logs = await self.storage.get_recent_life_logs(limit=1)
         latest = logs[0].inner_thought if logs else "无记录"
         yield event.plain_result(
@@ -550,7 +661,11 @@ class ResidentConsciousnessPlugin(Star):
         """查看当前缓存的外部灵感火花。"""
         world_ctx = await self.loop.world.get_context()
         lines = world_ctx.as_lines()
-        body = "\n".join(f"- {line}" for line in lines) if lines else "暂无外部线索（未配置天气/RSS，或刷新失败）"
+        body = (
+            "\n".join(f"- {line}" for line in lines)
+            if lines
+            else "暂无外部线索（未配置天气/RSS，或刷新失败）"
+        )
         yield event.plain_result(f"【外部灵感火花】\n{body}")
 
     @_ADMIN_ONLY
@@ -559,11 +674,15 @@ class ResidentConsciousnessPlugin(Star):
         """手动触发一次睡前复盘（会覆盖今日已有日记忆）。"""
         ok = await self.loop.reflect_now()
         if ok:
-            memory = await self.storage.get_daily_memory(datetime.now().date().isoformat())
+            memory = await self.storage.get_daily_memory(
+                datetime.now().date().isoformat()
+            )
             summary = memory.summary if memory else "无"
             yield event.plain_result(f"已完成今日复盘：\n{summary}")
         else:
-            yield event.plain_result("今天还没有可整理的生活日志，暂不生成日记忆。")
+            yield event.plain_result(
+                "本次未生成复盘：可能没有生活日志或模型调用失败，请查看运行日志。"
+            )
 
     @_ADMIN_ONLY
     @rc.command("self")

@@ -9,7 +9,7 @@ import { loadActionRegistry } from "./actions.js";
 import { store } from "./store.js";
 import { createRouter, PAGE_LABELS } from "./router.js";
 import { moodMeta, relativeMinutes, timeHM } from "./format.js";
-import { clear, el, icon, iconButton, toast } from "./ui.js";
+import { clear, el, icon, toast } from "./ui.js";
 
 const NAV = [
   { key: "canvas", label: "画卷", icon: "scroll" },
@@ -25,31 +25,21 @@ const BRAND_SVG = `
   <path d="M3.6 26c4.1-2.6 8.3-2.6 12.4 0s8.3 2.6 12.4 0" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" opacity=".55"/>
 </svg>`;
 
-const themeButtons = [];
-
-function refreshThemeButton() {
-  const iconName = store.get("theme") === "dark" ? "sun" : "moon";
-  for (const btn of themeButtons) {
-    btn.replaceChildren(icon(iconName));
-  }
-}
-
 async function boot() {
   const app = document.getElementById("app");
   if (!app) return;
 
   try {
-    const { bridge, ctx, preview } = await resolveBridge();
+    const { bridge, ctx } = await resolveBridge();
     const theme = applyHostTheme(ctx);
     const api = createApi(bridge);
-    store.set({ bridge, ctx, api, preview, theme });
+    store.set({ bridge, ctx, api, theme });
     store.setTheme(theme);
     watchHostTheme(bridge, (nextTheme) => {
       store.setTheme(nextTheme);
-      refreshThemeButton();
     });
     await loadActionRegistry();
-    startApp(app, preview);
+    startApp(app);
   } catch (error) {
     clear(app);
     app.append(bootError(error));
@@ -64,7 +54,7 @@ function bootError(error) {
       "div",
       { class: "boot__inner" },
       el("div", { class: "boot__mark", html: BRAND_SVG }),
-      el("div", { class: "boot__text", text: "画卷没有展开" }),
+      el("div", { class: "boot__text", text: "数据获取失败" }),
       el("div", {
         class: "boot__hint",
         text: error?.message || "AstrBot Bridge 没有回应，请刷新后重试。",
@@ -104,8 +94,7 @@ function installRipple() {
   });
 }
 
-function startApp(app, preview) {
-  themeButtons.length = 0;
+function startApp(app) {
   clear(app);
 
   const navLinks = new Map();
@@ -129,7 +118,7 @@ function startApp(app, preview) {
     })
   );
 
-  const liveLineText = el("span", { text: "循环运行中 · 低唤醒平和" });
+  const liveLineText = el("span", { text: "数据加载中" });
   const liveDot = el("span", { class: "live-dot" });
   const liveLine = el(
     "div",
@@ -142,17 +131,16 @@ function startApp(app, preview) {
     "div",
     { class: "sidebar__meta" },
     el("span", null, "下次心跳 ", pulseMeta),
-    el("span", { text: preview ? "v0.4.0 · 本地预览" : "常驻意识流 · v0.4.0" })
+    el("span", { text: "常驻意识流 · v0.4.0" })
   );
 
   const residentDot = el("i", {
     class: "resident-dot",
-    dataset: { mood: "calm" },
   });
-  const residentNameNode = el("span", { class: "resident-name", text: "小满" });
+  const residentNameNode = el("span", { class: "resident-name", text: "加载中" });
   const residentMoodText = el("span", {
     class: "resident-status__text",
-    text: "常驻中 · 低唤醒平和",
+    text: "数据加载中",
   });
   const residentCard = el(
     "div",
@@ -177,15 +165,6 @@ function startApp(app, preview) {
     )
   );
 
-  const previewMobile = preview
-    ? el("span", {
-        class: "badge badge--preview preview-mobile",
-        title: "本地预览：数据来自 mock，不会写入插件",
-        text: "预览",
-      })
-    : null;
-  const mobileThemeBtn = preview ? themeButton("theme-mobile") : null;
-
   const sidebar = el(
     "aside",
     { class: "sidebar" },
@@ -200,10 +179,8 @@ function startApp(app, preview) {
         el("span", { class: "brand__sub", text: "Resident Consciousness" })
       )
     ),
-    previewMobile,
     residentCard,
     nav,
-    mobileThemeBtn,
     el("div", { class: "sidebar__art", "aria-hidden": "true", html: SPRIG_SVG }),
     el(
       "div",
@@ -238,16 +215,6 @@ function startApp(app, preview) {
   );
 
   const topActions = el("div", { class: "topbar__actions" }, liveChip);
-  if (preview) {
-    topActions.append(
-      themeButton(),
-      el("span", {
-        class: "badge badge--preview",
-        title: "本地预览：数据来自 mock，不会写入插件",
-        text: "预览模式",
-      })
-    );
-  }
 
   const topbar = el(
     "header",
@@ -321,21 +288,24 @@ function startApp(app, preview) {
     .get("api")
     ?.get("overview")
     .then((overview) => {
-      if (!overview?.loop || !overview?.state) return;
+      if (!overview?.loop || !overview?.state) throw new Error("概览数据不完整");
       store.set({
         live: {
           ...store.get("live"),
-          personaName: overview.persona?.name || store.get("live")?.personaName || "小满",
+          status: "ready",
+          personaName: overview.persona?.name || "常驻角色",
           running: overview.loop.running,
           dryRun: overview.loop.dry_run,
-          mood: overview.state.mood_label || "低唤醒平和",
+          mood: overview.state.mood_label || "暂无情绪数据",
           location: overview.state.location || "",
           nextPulseAt: overview.loop.next_pulse_at || 0,
           nowTs: overview.now_ts,
         },
       });
     })
-    .catch(() => {});
+    .catch(() => {
+      store.set({ live: { ...store.get("live"), status: "error" } });
+    });
 
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && document.documentElement.classList.contains("is-reading")) {
@@ -345,6 +315,19 @@ function startApp(app, preview) {
 
   function updateLive(live) {
     if (!live) return;
+    if (live.status !== "ready") {
+      const text = live.status === "error" ? "数据获取失败" : "数据加载中";
+      liveLineText.textContent = text;
+      residentNameNode.textContent = live.status === "error" ? "数据获取失败" : "加载中";
+      residentMoodText.textContent = text;
+      pulseMeta.textContent = text;
+      liveChipText.textContent = text;
+      liveDot.classList.add("is-off");
+      liveDot.classList.toggle("is-danger", live.status === "error");
+      liveChip.classList.toggle("pill--danger", live.status === "error");
+      delete residentDot.dataset.mood;
+      return;
+    }
     if (live.personaName) {
       residentNameNode.textContent = live.personaName;
     }
@@ -355,9 +338,10 @@ function startApp(app, preview) {
       ? `循环运行中${live.mood ? ` · ${live.mood}` : ""}`
       : "循环已停止";
     residentMoodText.textContent = running
-      ? `常驻中 · ${live.mood || "低唤醒平和"}`
+      ? `常驻中 · ${live.mood || "暂无情绪数据"}`
       : "常驻中 · 已暂停";
-    residentDot.dataset.mood = moodMeta(live.mood).key;
+    if (live.mood) residentDot.dataset.mood = moodMeta(live.mood).key;
+    else delete residentDot.dataset.mood;
 
     if (running && live.nextPulseAt) {
       pulseMeta.textContent = `${timeHM(live.nextPulseAt)} · ${relativeMinutes(live.nextPulseAt, live.nowTs)}`;
@@ -377,32 +361,6 @@ function startApp(app, preview) {
     document.documentElement.classList.remove("is-reading");
     window.scrollTo({ top: 0, behavior: "smooth" });
     toast("已收卷", "info");
-  }
-
-  function themeButton(extraClass = "") {
-    const btn = iconButton(
-      store.get("theme") === "dark" ? "sun" : "moon",
-      "切换明暗主题",
-      () => {
-        const next = store.get("theme") === "dark" ? "light" : "dark";
-        const reduceMotion = window.matchMedia?.(
-          "(prefers-reduced-motion: reduce)"
-        ).matches;
-        const apply = () => store.setTheme(next);
-        if (
-          !reduceMotion &&
-          typeof document.startViewTransition === "function"
-        ) {
-          document.startViewTransition(apply);
-        } else {
-          apply();
-        }
-        refreshThemeButton();
-      },
-      extraClass
-    );
-    themeButtons.push(btn);
-    return btn;
   }
 }
 

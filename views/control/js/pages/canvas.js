@@ -77,8 +77,9 @@ export function mount(outlet) {
         store.set({
           live: {
             ...store.get("live"),
-            personaName: canvas.persona?.name || store.get("live")?.personaName || "小满",
-            mood: canvas.mood.label,
+            status: "ready",
+            personaName: canvas.persona?.name || "常驻角色",
+            mood: canvas.mood.label || "暂无情绪数据",
             location: canvas.state?.location || data.logs.at(-1)?.location || "",
             nextPulseAt: canvas.state?.next_wake_at || 0,
             nowTs: canvas.now_ts,
@@ -89,6 +90,7 @@ export function mount(outlet) {
       render();
     } catch (error) {
       if (disposed || token !== loadToken) return;
+      store.set({ live: { ...store.get("live"), status: "error" } });
       outlet.style.opacity = "";
       outlet.style.pointerEvents = "";
       if (firstLoad) {
@@ -109,7 +111,7 @@ export function mount(outlet) {
         "div",
         { class: "card", style: { marginTop: "28px" } },
         emptyState({
-          title: "画卷没有展开",
+          title: "数据获取失败",
           body: message,
           iconName: "cloudSun",
         }),
@@ -208,7 +210,7 @@ export function mount(outlet) {
       readingBtn
     );
 
-    const personaName = data.persona?.name || "小满";
+    const personaName = data.persona?.name || "常驻角色";
     const profile = el(
       "div",
       { class: "hero-profile" },
@@ -228,9 +230,9 @@ export function mount(outlet) {
           { class: "hero-status" },
           el("i", {
             class: "hero-status__dot",
-            dataset: { mood: moodMeta(mood.label).key },
+            dataset: mood.label ? { mood: moodMeta(mood.label).key } : {},
           }),
-          `常驻中 · ${mood.label}`
+          mood.label || "暂无情绪数据"
         )
       )
     );
@@ -238,7 +240,7 @@ export function mount(outlet) {
     const palette = el(
       "div",
       { class: "palette" },
-      el("span", { class: "palette__label", text: "今日色板" }),
+      el("span", { class: "palette__label", text: "情绪色板" }),
       el(
         "div",
         { class: "swatches" },
@@ -277,10 +279,10 @@ export function mount(outlet) {
       el(
         "div",
         { class: "hero-meta" },
-        el("span", { text: first ? `自 ${timeHM(first.ts)} 醒来` : "这一天很安静" }),
+        el("span", { text: first ? `首条记录 ${timeHM(first.ts)}` : "当日暂无记录" }),
         el("span", {
           class: "mood-word",
-          text: `· ${mood.label}`,
+          text: mood.label ? `· ${mood.label}` : "",
         }),
         el("span", { text: `· ${data.stats.moments} 个瞬间` })
       )
@@ -312,7 +314,7 @@ export function mount(outlet) {
   }
 
   function sealChar() {
-    if (!data.is_today || !data.now_ts) return "晨";
+    if (!data.is_today || !data.now_ts) return "记";
     const hour = new Date(data.now_ts * 1000).getHours();
     if (hour < 11) return "晨";
     if (hour < 14) return "午";
@@ -352,7 +354,7 @@ export function mount(outlet) {
   function diaryCard() {
     const memory = data.memory;
     const isToday = data.is_today;
-    const persona = data.persona?.name || "她";
+    const persona = data.persona?.name || "常驻角色";
 
     const postcard = memory
       ? el(
@@ -362,8 +364,7 @@ export function mount(outlet) {
             src: "./assets/roses-postcard.webp",
             alt: "",
             loading: "lazy",
-          }),
-          el("figcaption", { text: "今日的一角" })
+          })
         )
       : null;
 
@@ -416,7 +417,7 @@ export function mount(outlet) {
           el(
             "div",
             { class: "diary-note" },
-            "今天的日记还没写下。23:00 会自动整理，也可以现在让「她」回头看一眼这一天。",
+            "当日暂无复盘日记。可根据已有记录发起复盘，生成成功后显示在这里。",
             el("div", { style: { marginTop: "10px" } }, reflectBtn)
           )
         );
@@ -431,8 +432,8 @@ export function mount(outlet) {
       }
     } else {
       body = emptyState({
-        title: "这一天很安静",
-        body: "只有窗外的光，和几片没有被记下来的云。",
+        title: "当日暂无记录",
+        body: "当前日期没有生活日志或复盘日记。",
         iconName: "cloudSun",
       });
     }
@@ -456,7 +457,7 @@ export function mount(outlet) {
             "div",
             { class: "diary-sign" },
             el("span", { class: "diary-sign__line" }),
-            el("span", { text: `${persona} · ${isToday ? "睡前" : "那天"}` }),
+            el("span", { text: persona }),
             el("span", {
               class: "diary-seal",
               "aria-hidden": "true",
@@ -516,7 +517,7 @@ export function mount(outlet) {
         ),
         change.after
           ? el("p", { class: "evo-after", text: change.after })
-          : el("p", { class: "evo-empty", text: "这件惦记已经放下" }),
+          : el("p", { class: "evo-empty", text: "该项内容已清除" }),
         change.before && change.after
           ? el("p", { class: "evo-before", text: change.before })
           : null
@@ -537,7 +538,7 @@ export function mount(outlet) {
               { class: `evo-item evo-item--${{ 性格: "sage", 习惯: "gold", 惦记: "rose" }[label] || "mist"}` },
               el("div", { class: "evo-item__top" }, el("span", { class: "evo-field", text: label })),
               el("p", { class: "evo-after", text: value }),
-              el("p", { class: "evo-before", text: "今天没有新的变化" })
+              el("p", { class: "evo-before", text: "当日暂无变更记录" })
             )
           )
         );
@@ -549,7 +550,7 @@ export function mount(outlet) {
             el("div", { class: "evo-item__top" }, el("span", { class: "evo-field", text: "自我演化" })),
             el("p", {
               class: "evo-empty",
-              text: isToday ? "今天没有明显变化，档案保持原样。" : "这一天没有留下自我演化的痕迹。",
+              text: "当日暂无演化记录。",
             })
           )
         );
@@ -570,7 +571,7 @@ export function mount(outlet) {
           el("div", { class: "card__title", text: isToday ? "今日变化" : "这一天的变化" }),
           el("div", {
             class: "card__hint",
-            text: isToday ? "她正在慢慢长成自己的样子" : "从自我演化档案里回看",
+            text: "来自本机保存的自我演化档案",
           })
         ),
         isToday
@@ -710,6 +711,15 @@ export function mount(outlet) {
       el("div", { class: "card__body" }, shell)
     );
 
+    if (!data.state_series?.length) {
+      shell.append(emptyState({
+        title: "当日暂无状态采样",
+        body: "有状态采样后将在这里显示曲线。",
+        iconName: "feather",
+      }));
+      return card;
+    }
+
     requestAnimationFrame(() => {
       if (disposed) return;
       stateChart(shell, data.state_series, {
@@ -749,7 +759,7 @@ export function mount(outlet) {
 
     return el(
       "section",
-      { class: "strokes" },
+      { class: "card strokes" },
       el(
         "div",
         { class: "section-head" },
@@ -759,15 +769,17 @@ export function mount(outlet) {
           el("h2", { class: "section-title", text: "今日笔触" }),
           el("div", {
             class: "section-sub",
-            text: `${data.stats.moments} 个瞬间 · 从${groups[0]?.label || "清晨"}到${groups.at(-1)?.label || "夜晚"}`,
+            text: groups.length
+              ? `${data.stats.moments} 个瞬间 · 从${groups[0].label}到${groups.at(-1).label}`
+              : "0 条生活日志",
           })
         )
       ),
       groupNodes.length
         ? groupNodes
         : emptyState({
-            title: "这一天没有留下笔触",
-            body: "没有记录，也是一种安静。",
+            title: "当日暂无生活日志",
+            body: "此处仅显示当前日期已保存的记录。",
             iconName: "feather",
           })
     );

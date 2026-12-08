@@ -44,14 +44,16 @@ export function mount(outlet) {
     if (!api) return;
     try {
       data = await api.get("overview");
+      if (!data?.state || !data?.loop) throw new Error("概览数据不完整");
       if (disposed) return;
       store.set({
         live: {
           ...store.get("live"),
-          personaName: data.persona?.name || store.get("live")?.personaName || "小满",
+          status: "ready",
+          personaName: data.persona?.name || "常驻角色",
           running: data.loop.running,
           dryRun: data.loop.dry_run,
-          mood: data.state.mood_label || "低唤醒平和",
+          mood: data.state.mood_label || "暂无情绪数据",
           location: data.state.location,
           nextPulseAt: data.loop.next_pulse_at,
           nowTs: data.now_ts,
@@ -60,10 +62,11 @@ export function mount(outlet) {
       render();
     } catch (error) {
       if (disposed) return;
+      store.set({ live: { ...store.get("live"), status: "error" } });
       clear(outlet);
       outlet.append(
         emptyState({
-          title: "概览没有醒过来",
+          title: "数据获取失败",
           body: error.message || "请稍后重试。",
           iconName: "cloudSun",
         })
@@ -82,9 +85,10 @@ export function mount(outlet) {
 
   function hero() {
     const state = data.state;
-    const title = state.is_sleeping
-      ? el("h1", { class: "overview-hero__title" }, "她正在", el("em", { text: state.location }), "睡着。")
-      : el("h1", { class: "overview-hero__title" }, "她此刻在", el("em", { text: state.location }), "。");
+    const persona = data.persona?.name || "常驻角色";
+    const title = state.initialized === false
+      ? el("h1", { class: "overview-hero__title", text: "等待首次状态生成" })
+      : el("h1", { class: "overview-hero__title" }, `${persona} · `, el("em", { text: state.location || "暂无地点数据" }));
 
     return el(
       "section",
@@ -107,14 +111,16 @@ export function mount(outlet) {
             }),
             el("span", {
               class: "kicker",
-              text: `${data.persona?.name || "小满"} · 此刻`,
+              text: `${data.persona?.name || "常驻角色"} · 此刻`,
             })
           ),
           title,
           el(
             "p",
             { class: "overview-hero__sub" },
-            `${state.current_action}。`,
+            state.initialized === false
+              ? "模型可用后，将依据 AstrBot 当前人格生成地点、活动与初始体感。"
+              : state.current_action || "暂无活动数据",
             state.inner_thought
               ? el("span", { class: "faint", text: `「${state.inner_thought}」` })
               : null
@@ -158,6 +164,9 @@ export function mount(outlet) {
   }
 
   function grid() {
+    if (data.state.initialized === false) {
+      return el("div", { class: "overview-grid" }, actionsCard(), numbersCard());
+    }
     return el(
       "div",
       { class: "overview-grid" },
@@ -208,26 +217,18 @@ export function mount(outlet) {
             color: "var(--chart-energy)",
             soft: "var(--gold-soft)",
             label: "精力",
-            note: state.energy > 0.7 ? "还撑得住" : state.energy > 0.4 ? "有点乏了" : "快见底了",
           }),
           createRing({
             value: state.social_battery,
             color: "var(--chart-social)",
             soft: "var(--sage-soft)",
             label: "社交电量",
-            note:
-              state.social_battery > 0.7
-                ? "想说话"
-                : state.social_battery > 0.4
-                  ? "刚好够用"
-                  : "想安静",
           }),
           createRing({
             value: state.boredom,
             color: "var(--chart-boredom)",
             soft: "var(--lavender-soft)",
             label: "无聊度",
-            note: state.boredom > 0.6 ? "该找点事了" : state.boredom > 0.3 ? "有点闲" : "正专注",
           })
         )
       )
@@ -248,7 +249,6 @@ export function mount(outlet) {
           alt: "",
           loading: "lazy",
         }),
-        el("span", { class: "scene-visual__tag", text: "窗外" }),
         el(
           "div",
           { class: "scene-location" },
@@ -276,7 +276,7 @@ export function mount(outlet) {
                 : "待安排"
               : "已停止"
           ),
-          fact("情绪", state.mood_label || "低唤醒平和"),
+          fact("情绪", state.mood_label || "暂无情绪数据"),
           fact("作息", state.is_sleeping ? "睡眠中" : "清醒中")
         )
       )
@@ -294,7 +294,7 @@ export function mount(outlet) {
 
   function quadrantCard() {
     const state = data.state;
-    const moodLabel = state.mood_label || "低唤醒平和";
+    const moodLabel = state.mood_label || "暂无情绪数据";
     const plot = el("div", { class: "quadrant__plot" });
     const moods = [
       ["高唤醒愉悦", "var(--mood-excited)"],
@@ -343,7 +343,7 @@ export function mount(outlet) {
               "div",
               { class: "quadrant__readout" },
               el("strong", { text: moodLabel }),
-              `v = ${Number(state.valence ?? 0).toFixed(2)} · a = ${Number(state.arousal ?? 0).toFixed(2)}；今天大多停在这片颜色里。`
+              `v = ${Number(state.valence).toFixed(2)} · a = ${Number(state.arousal).toFixed(2)}`
             )
           )
         )
@@ -572,7 +572,7 @@ export function mount(outlet) {
                 )
               )
             )
-          : emptyState({ title: "今天还没有笔触", body: "安静也是一种生活。", iconName: "feather" })
+          : emptyState({ title: "当日暂无生活日志", body: "此处仅显示本机已保存的记录。", iconName: "feather" })
       )
     );
   }
@@ -594,9 +594,7 @@ export function mount(outlet) {
         el(
           "div",
           { class: "enter-card__title" },
-          "今天被写成",
-          el("br"),
-          "一页日记。"
+          "查看当日记录"
         ),
         el(
           "div",

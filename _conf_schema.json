@@ -1,60 +1,61 @@
 {
   "enabled": {
-    "description": "启用常驻意识流后台循环",
+    "description": "启用常驻意识流",
     "type": "bool",
     "default": true
   },
   "providers": {
-    "description": "双模型分级配置",
+    "description": "模型设置",
     "type": "object",
     "items": {
       "decision_provider_id": {
-        "description": "脑干决策模型",
+        "description": "后台决策模型",
         "type": "string",
         "_special": "select_provider",
         "hint": "留空则使用当前会话默认 Provider。",
         "default": ""
       },
       "chat_provider_id": {
-        "description": "人格表达模型",
+        "description": "主动消息与复盘模型",
         "type": "string",
         "_special": "select_provider",
         "hint": "留空则回退到默认 Provider。",
         "default": ""
       },
       "request_timeout_seconds": {
-        "description": "LLM 调用超时（秒）",
+        "description": "模型请求超时（秒）",
         "type": "int",
         "default": 60
       }
     }
   },
   "schedule": {
-    "description": "底层脉冲门控",
+    "description": "作息与记录",
     "type": "object",
     "items": {
       "tick_interval_seconds": {
-        "description": "底层内稳态物理积分间隔（秒）",
+        "description": "生活状态更新间隔（秒）",
         "type": "int",
+        "hint": "后台按此间隔更新精力、情绪等状态；状态更新本身不调用模型。",
         "default": 60
       },
       "min_wake_interval_minutes": {
-        "description": "清醒态最小脉冲唤醒间隔（分钟）",
+        "description": "清醒时最短思考间隔（分钟）",
         "type": "int",
         "default": 10
       },
       "max_wake_interval_minutes": {
-        "description": "清醒态最大脉冲唤醒间隔（分钟）",
+        "description": "清醒时最长思考间隔（分钟）",
         "type": "int",
         "default": 180
       },
       "max_sleep_minutes": {
-        "description": "单次睡眠状态最大兜底时长（分钟）",
+        "description": "单次睡眠最长时长（分钟）",
         "type": "int",
         "default": 720
       },
       "mind_thread_ttl_hours": {
-        "description": "挂起念头的自然遗忘时间（小时）",
+        "description": "未完成念头自动遗忘时间（小时）",
         "type": "int",
         "default": 48
       },
@@ -64,94 +65,107 @@
         "default": 90
       },
       "mind_thread_retention_days": {
-        "description": "已结束念头的保留天数",
+        "description": "已结束念头保留天数",
+        "type": "int",
+        "default": 30
+      },
+      "state_snapshot_interval_minutes": {
+        "description": "状态曲线采样间隔（分钟）",
+        "type": "int",
+        "hint": "定期保存状态数据，用于控制面板的状态曲线；0 表示关闭。",
+        "default": 5
+      },
+      "state_snapshot_retention_days": {
+        "description": "状态曲线数据保留天数",
         "type": "int",
         "default": 30
       }
     }
   },
   "social": {
-    "description": "会话隔离与社交防骚扰保险",
+    "description": "聊天与主动消息",
     "type": "object",
     "items": {
       "blocked_umos": {
-        "description": "免打扰黑名单会话 UMO",
+        "description": "免打扰会话列表",
         "type": "list",
-        "hint": "可通过管理员指令 /rc mute 或 /rc unmute 动态维护。",
+        "hint": "填写会话标识（UMO），也可通过管理员指令 /rc mute 或 /rc unmute 管理。",
         "default": []
       },
       "group_cooldown_minutes": {
-        "description": "单会话主动发言最小冷却时间（分钟）",
+        "description": "同一会话主动发言间隔（分钟）",
         "type": "int",
         "default": 90
       },
       "daily_proactive_limit": {
-        "description": "单会话每日主动发言硬上限",
+        "description": "同一会话每日主动发言上限",
         "type": "int",
         "hint": "-1 为不限次数，0 为禁用。",
         "default": 3
       },
       "enable_bystander_listener": {
-        "description": "启用非黑名单会话旁听缓存",
+        "description": "启用会话旁听",
         "type": "bool",
+        "hint": "收集非免打扰会话的近期消息，供后台了解聊天近况。",
         "default": true
       },
       "enable_passive_state_injection": {
-        "description": "在被动对话请求中注入当前生活状态背景音",
+        "description": "回复时感知当前生活状态",
         "type": "bool",
         "default": true
       },
       "sleep_suppress_replies": {
-        "description": "自主睡眠期间静默非指令 @，醒来后补回",
+        "description": "睡眠时暂缓回复",
         "type": "bool",
-        "hint": "/ 开头的管理员指令始终放行。",
+        "hint": "睡眠时暂存收到的 @，醒来后再补回；以 / 开头的管理员指令仍正常处理。",
         "default": true
       },
       "free_will_reply": {
-        "description": "允许清醒态自主决定延迟或挂起 @ 回复",
+        "description": "允许清醒时延迟回复",
         "type": "bool",
+        "hint": "清醒时也可因精力不足、社交电量低或正在专注而暂缓回复 @。",
         "default": true
       },
       "allow_bystander_chime_in": {
-        "description": "允许旁听群聊时未收到 @ 也自主发言",
+        "description": "允许群聊未被 @ 时主动参与",
         "type": "bool",
         "default": true
       },
       "multi_bubble_enabled": {
-        "description": "允许主动发言拆分为多条连续短气泡",
+        "description": "允许主动消息分条发送",
         "type": "bool",
         "default": true
       },
       "bubble_delay_seconds": {
-        "description": "多气泡连续发送间隔（秒）",
+        "description": "分条消息发送间隔（秒）",
         "type": "float",
         "default": 0.6
       },
       "passive_life_anchor_minutes": {
-        "description": "被动回复写入自身经历锚点的冷却间隔（分钟）",
+        "description": "聊天经历记录间隔（分钟）",
         "type": "int",
-        "hint": "0 为关闭。",
+        "hint": "将日常聊天记入自身生活日志的最短间隔，按会话分别计算；0 表示关闭。",
         "default": 15
       }
     }
   },
   "external": {
-    "description": "外部灵感火花",
+    "description": "外部信息",
     "type": "object",
     "items": {
       "enabled": {
-        "description": "启用外部世界感知",
+        "description": "启用外部信息获取",
         "type": "bool",
         "default": true
       },
       "search_api_url": {
-        "description": "通用搜索 API 地址",
+        "description": "搜索 API 地址",
         "type": "string",
         "hint": "GET 接口支持 {query} 与 {api_key} 占位符；留空则不调用搜索。",
         "default": ""
       },
       "search_api_key": {
-        "description": "搜索 API Key",
+        "description": "搜索 API 密钥",
         "type": "string",
         "default": ""
       },
@@ -162,7 +176,7 @@
         "default": "auto"
       },
       "weather_enabled": {
-        "description": "启用天气感知",
+        "description": "启用天气信息",
         "type": "bool",
         "hint": "需要同时填写经纬度；经纬度都为 0 时自动跳过。",
         "default": false
@@ -188,17 +202,17 @@
         "default": []
       },
       "rss_feeds": {
-        "description": "RSS / Atom 订阅地址列表",
+        "description": "RSS / Atom 订阅地址",
         "type": "list",
         "default": []
       },
       "refresh_minutes": {
-        "description": "外部线索刷新间隔（分钟）",
+        "description": "外部信息刷新间隔（分钟）",
         "type": "int",
         "default": 30
       },
       "max_sparks": {
-        "description": "每次最多注入的外部线索条数",
+        "description": "每次最多获取的资讯条数",
         "type": "int",
         "default": 5
       },
@@ -210,99 +224,111 @@
     }
   },
   "reflect": {
-    "description": "睡前反思、自身生命记忆与自我演化",
+    "description": "每日复盘与记忆",
     "type": "object",
     "items": {
       "enabled": {
-        "description": "启用每日 reflect",
+        "description": "启用每日复盘",
         "type": "bool",
         "default": true
       },
       "hour": {
-        "description": "每天触发 reflect 的小时（0-23）",
+        "description": "每日复盘时间（0-23 时）",
         "type": "int",
         "default": 23
       },
       "max_logs": {
-        "description": "每日反思最多读取的日志条数",
+        "description": "复盘最多读取日志条数",
         "type": "int",
         "default": 400
       },
+      "max_retries": {
+        "description": "复盘失败重试上限",
+        "type": "int",
+        "hint": "首次失败后每隔至少 5 分钟重试，默认最多重试 3 次；0 为不自动重试。次数按复盘日期保存，重启不重置。手动复盘会重新开始该日期的重试预算。失败不会生成日记忆或演化记录。",
+        "default": 3
+      },
       "max_life_memories": {
-        "description": "自身长期生命印记保留上限条数",
+        "description": "长期生活记忆条数上限",
         "type": "int",
         "default": 40
       },
       "enable_session_impressions": {
-        "description": "启用内置会话/群友印象记录",
+        "description": "启用会话与群友印象记录",
         "type": "bool",
         "hint": "已安装专用记忆插件时建议保持关闭。",
         "default": false
       },
       "impression_max_chars": {
-        "description": "单个会话印象最大长度",
+        "description": "单条印象字数上限",
         "type": "int",
         "default": 120
       },
       "enable_self_evolution": {
-        "description": "允许反思阶段自主演化",
+        "description": "允许复盘后调整自身设定",
         "type": "bool",
         "default": true
       }
     }
   },
   "attention_drift": {
-    "description": "注意力漂移",
+    "description": "对话联想风格",
     "type": "object",
     "items": {
       "enabled": {
-        "description": "启用注意力漂移",
+        "description": "启用对话联想风格",
         "type": "bool",
         "default": true
       },
       "group_enabled": {
-        "description": "群聊启用注意力漂移",
+        "description": "启用群聊联想风格",
         "type": "bool",
         "default": true
       },
       "group_drift_level": {
-        "description": "群聊漂移档位",
+        "description": "群聊联想幅度",
         "type": "string",
+        "hint": "subtle：轻微联想；active：活跃联想；scattered：明显发散；wild：大幅跳跃。",
         "options": ["subtle", "active", "scattered", "wild"],
         "default": "active"
       },
       "group_anchor_policy": {
-        "description": "群聊回钩策略",
+        "description": "群聊话题回归方式",
         "type": "string",
+        "hint": "strict：及时回到原话题；balanced：适度展开后回归；loose：允许更自由的相关联想。",
         "options": ["strict", "balanced", "loose"],
         "default": "balanced"
       },
       "group_reaction_style": {
-        "description": "群聊短反应风格",
+        "description": "群聊简短反应风格",
         "type": "string",
+        "hint": "reserved：克制；natural：自然；lively：活泼。控制回复中简短即时反应的表达方式。",
         "options": ["reserved", "natural", "lively"],
         "default": "natural"
       },
       "private_enabled": {
-        "description": "私聊启用注意力漂移",
+        "description": "启用私聊联想风格",
         "type": "bool",
         "default": true
       },
       "private_drift_level": {
-        "description": "私聊漂移档位",
+        "description": "私聊联想幅度",
         "type": "string",
+        "hint": "subtle：轻微联想；active：活跃联想；scattered：明显发散；wild：大幅跳跃。",
         "options": ["subtle", "active", "scattered", "wild"],
         "default": "subtle"
       },
       "private_anchor_policy": {
-        "description": "私聊回钩策略",
+        "description": "私聊话题回归方式",
         "type": "string",
+        "hint": "strict：及时回到原话题；balanced：适度展开后回归；loose：允许更自由的相关联想。",
         "options": ["strict", "balanced", "loose"],
         "default": "strict"
       },
       "private_reaction_style": {
-        "description": "私聊短反应风格",
+        "description": "私聊简短反应风格",
         "type": "string",
+        "hint": "reserved：克制；natural：自然；lively：活泼。控制回复中简短即时反应的表达方式。",
         "options": ["reserved", "natural", "lively"],
         "default": "reserved"
       }
@@ -318,29 +344,30 @@
         "default": true
       },
       "min_interval_seconds": {
-        "description": "最小触发间隔（秒）",
+        "description": "触发久别感知的最短间隔（秒）",
         "type": "float",
         "default": 3600.0
       },
       "repeat_rounds": {
-        "description": "注入后连续生效轮数",
+        "description": "久别感知冷却轮数",
         "type": "int",
+        "hint": "触发一次后，接下来多少轮对话不再添加久别提示；0 表示不设冷却轮数。",
         "default": 3
       }
     }
   },
   "debug": {
-    "description": "调试与可观测性开关",
+    "description": "调试与日志",
     "type": "object",
     "items": {
       "dry_run": {
         "description": "演练模式",
         "type": "bool",
-        "hint": "开启后仅记录状态与日志，不实际发送主动消息。",
+        "hint": "用于调试和观察后台行为。开启后，作息、情绪与活动仍会推进，也会调用模型、生成拟发送内容并记录日志，因此仍可能消耗 Token；主动消息和延迟补回不会实际发送，正常聊天仍可回复，不会因睡眠或低精力被挂起。关闭后才会实际主动发言，并可启用睡眠或低精力时的延迟回复；发送仍受黑名单、冷却时间和每日限额约束。",
         "default": true
       },
       "log_heartbeat": {
-        "description": "输出每次底层心跳日志",
+        "description": "记录后台循环日志",
         "type": "bool",
         "default": false
       }

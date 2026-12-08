@@ -508,6 +508,19 @@ html[data-theme="dark"] .diary-card {
     );
 }
 
+.strokes {
+  --card-wash: radial-gradient(
+      560px 280px at 100% 0%,
+      rgba(217, 179, 108, 0.16),
+      transparent 68%
+    ),
+    radial-gradient(
+      460px 260px at 0% 100%,
+      rgba(143, 165, 140, 0.14),
+      transparent 70%
+    );
+}
+
 .hero-window__content {
   background: radial-gradient(
       420px 240px at 92% 0%,

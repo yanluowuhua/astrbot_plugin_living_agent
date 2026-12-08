@@ -8,6 +8,8 @@ import re
 import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import asdict
+from datetime import datetime
 from pathlib import Path
 
 from .models import (
@@ -82,6 +84,7 @@ CREATE TABLE IF NOT EXISTS session_profiles (
     proactive_count_today INTEGER NOT NULL DEFAULT 0,
     proactive_date TEXT NOT NULL DEFAULT '',
     pending_mentions TEXT NOT NULL DEFAULT '[]',
+    pending_mention_seq INTEGER NOT NULL DEFAULT 0,
     impression_summary TEXT NOT NULL DEFAULT '',
     last_seen_at REAL NOT NULL DEFAULT 0.0,
     updated_at REAL NOT NULL
@@ -104,6 +107,22 @@ CREATE TABLE IF NOT EXISTS life_memories (
     last_recalled_at REAL NOT NULL DEFAULT 0.0
 );
 CREATE INDEX IF NOT EXISTS idx_life_memories_salience ON life_memories(salience DESC, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS state_snapshots (
+    ts REAL PRIMARY KEY,
+    state TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS evolution_history (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_at REAL NOT NULL,
+    profile TEXT NOT NULL,
+    changes TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS reflection_attempts (
+    date TEXT PRIMARY KEY,
+    attempts INTEGER NOT NULL,
+    next_attempt_at REAL NOT NULL
+);
 """
 
 
@@ -145,11 +164,17 @@ class ResidentStorage:
                 )
             session_cols = {
                 row["name"]
-                for row in conn.execute("PRAGMA table_info(session_profiles)").fetchall()
+                for row in conn.execute(
+                    "PRAGMA table_info(session_profiles)"
+                ).fetchall()
             }
             if "last_seen_at" not in session_cols:
                 conn.execute(
                     "ALTER TABLE session_profiles ADD COLUMN last_seen_at REAL NOT NULL DEFAULT 0.0"
+                )
+            if "pending_mention_seq" not in session_cols:
+                conn.execute(
+                    "ALTER TABLE session_profiles ADD COLUMN pending_mention_seq INTEGER NOT NULL DEFAULT 0"
                 )
 
     async def init_db(self) -> None:
@@ -192,6 +217,45 @@ class ResidentStorage:
                 thread_retention_days,
             )
 
+    async def sample_state(
+        self,
+        state: HomeostasisState,
+        interval_minutes: int = 5,
+        retention_days: int = 30,
+    ) -> None:
+        """Save a real state sample when due and remove expired samples.
+
+        Args:
+            state: Current physical state, copied before the worker starts.
+            interval_minutes: Minimum spacing between samples; zero disables sampling.
+            retention_days: Number of days of samples to keep.
+        """
+        if interval_minutes <= 0:
+            return
+        payload = asdict(state)
+        payload["mood_label"] = state.emotion_label().value
+        async with self._lock:
+            await asyncio.to_thread(
+                self._sample_state_sync, payload, interval_minutes, retention_days
+            )
+
+    def _sample_state_sync(
+        self, payload: dict, interval_minutes: int, retention_days: int
+    ) -> None:
+        """Apply the sampling interval and retention in one SQLite transaction."""
+        ts = now_ts()
+        with self._connect() as conn:
+            last = conn.execute("SELECT MAX(ts) FROM state_snapshots").fetchone()[0]
+            if last is None or ts - last >= interval_minutes * 60:
+                conn.execute(
+                    "INSERT INTO state_snapshots (ts, state) VALUES (?, ?)",
+                    (ts, json.dumps(payload, ensure_ascii=False)),
+                )
+            conn.execute(
+                "DELETE FROM state_snapshots WHERE ts < ?",
+                (ts - max(1, retention_days) * 86400,),
+            )
+
     # ------------------------------------------------------------------
     # agent_state (singleton row id=1)
     # ------------------------------------------------------------------
@@ -204,6 +268,23 @@ class ResidentStorage:
                 state = HomeostasisState()
                 self._upsert_state(conn, state)
                 return state
+            if (
+                row["current_action"] in {"刚清醒过来", "刚清醒过来，发呆放空"}
+                and row["location"] == "卧室书桌前"
+            ):
+                # Only reset the legacy factory scene when no real decision is
+                # present. Token counts cannot identify success reliably.
+                genuine = conn.execute(
+                    """SELECT 1 FROM life_logs WHERE action != '睡前复盘'
+                    AND action NOT LIKE '在%聊了会%'
+                    AND NOT (action IN ('刚清醒过来', '刚清醒过来，发呆放空')
+                        AND inner_thought IN ('脑子卡了一下，先继续发呆。',
+                            '刚才有点走神，先继续手头的事。')) LIMIT 1"""
+                ).fetchone()
+                if genuine is None:
+                    state = HomeostasisState()
+                    self._upsert_state(conn, state)
+                    return state
             state = HomeostasisState(
                 energy=float(row["energy"]),
                 social_battery=float(row["social_battery"]),
@@ -214,7 +295,7 @@ class ResidentStorage:
                 current_action=str(row["current_action"]),
                 action_until=float(row["action_until"]),
                 is_sleeping=bool(row["is_sleeping"]),
-                awake_since=float(row["awake_since"]) or now_ts(),
+                awake_since=float(row["awake_since"]),
                 next_wake_at=float(row["next_wake_at"]),
                 last_tick_at=float(row["last_tick_at"]),
                 updated_at=float(row["updated_at"]),
@@ -277,6 +358,53 @@ class ResidentStorage:
     async def save_state(self, state: HomeostasisState) -> None:
         async with self._lock:
             await asyncio.to_thread(self.save_state_sync, state)
+
+    async def claim_reflection_attempt(
+        self, day: str, max_attempts: int, current_ts: float, force: bool = False
+    ) -> bool:
+        """Reserve a dated attempt and a five-minute retry window before calling LLM.
+
+        Args:
+            day: Date being summarized.
+            max_attempts: Initial attempt plus allowed automatic retries.
+            current_ts: Wall-clock timestamp used by the retry scheduler.
+            force: Explicit manual request starts a fresh retry budget.
+
+        Returns:
+            Whether an attempt was reserved. Reservations survive restarts.
+        """
+        async with self._lock:
+            return await asyncio.to_thread(
+                self._claim_reflection_attempt_sync,
+                day,
+                max_attempts,
+                current_ts,
+                force,
+            )
+
+    def _claim_reflection_attempt_sync(
+        self, day: str, max_attempts: int, current_ts: float, force: bool
+    ) -> bool:
+        """Atomically check the retry budget and reserve one provider attempt."""
+        with self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            row = conn.execute(
+                "SELECT * FROM reflection_attempts WHERE date = ?", (day,)
+            ).fetchone()
+            attempts = int(row["attempts"]) if row else 0
+            if (
+                not force
+                and row
+                and (attempts >= max_attempts or current_ts < row["next_attempt_at"])
+            ):
+                return False
+            conn.execute(
+                """INSERT INTO reflection_attempts (date, attempts, next_attempt_at)
+                VALUES (?, ?, ?) ON CONFLICT(date) DO UPDATE SET
+                attempts = excluded.attempts, next_attempt_at = excluded.next_attempt_at""",
+                (day, 1 if force else attempts + 1, current_ts + 300),
+            )
+            return True
 
     # ------------------------------------------------------------------
     # life_logs
@@ -381,9 +509,7 @@ class ResidentStorage:
     def search_life_logs_sync(self, query: str, limit: int = 5) -> list[LifeLogEntry]:
         """Search past life logs matching any term in a curiosity/memory query."""
         terms = [
-            t.strip()
-            for t in re.split(r"[\s,，、/|]+", str(query or ""))
-            if t.strip()
+            t.strip() for t in re.split(r"[\s,，、/|]+", str(query or "")) if t.strip()
         ]
         if not terms:
             return []
@@ -567,9 +693,7 @@ class ResidentStorage:
             ).fetchall()
         return [self._row_to_daily_memory(row) for row in rows]
 
-    async def upsert_daily_memory(
-        self, date_str: str, summary: str
-    ) -> DailyMemory:
+    async def upsert_daily_memory(self, date_str: str, summary: str) -> DailyMemory:
         async with self._lock:
             return await asyncio.to_thread(
                 self.upsert_daily_memory_sync, date_str, summary
@@ -603,8 +727,11 @@ class ResidentStorage:
             proactive_count_today=int(row["proactive_count_today"]),
             proactive_date=str(row["proactive_date"]),
             pending_mentions=[str(item) for item in pending],
+            pending_mention_seq=int(row["pending_mention_seq"]),
             impression_summary=str(row["impression_summary"]),
-            last_seen_at=float(row["last_seen_at"]) if "last_seen_at" in row.keys() else 0.0,
+            last_seen_at=float(row["last_seen_at"])
+            if "last_seen_at" in row.keys()
+            else 0.0,
             updated_at=float(row["updated_at"]),
         )
 
@@ -666,10 +793,15 @@ class ResidentStorage:
 
     def set_session_enabled_sync(self, umo: str, enabled: bool) -> SessionProfile:
         """Bind or unbind a session UMO while preserving existing metadata."""
-        existing = self.get_session_profile_sync(umo)
-        profile = existing or SessionProfile(umo=umo)
-        profile.enabled = enabled
-        self.upsert_session_profile_sync(profile)
+        with self._connect() as conn:
+            conn.execute(
+                """INSERT INTO session_profiles (umo, enabled, updated_at)
+                VALUES (?, ?, ?) ON CONFLICT(umo) DO UPDATE SET
+                enabled = excluded.enabled, updated_at = excluded.updated_at""",
+                (umo, int(enabled), now_ts()),
+            )
+        profile = self.get_session_profile_sync(umo)
+        assert profile is not None
         return profile
 
     def append_pending_mention_sync(
@@ -683,16 +815,93 @@ class ResidentStorage:
         if cleaned:
             profile.pending_mentions.append(cleaned[:200])
             profile.pending_mentions = profile.pending_mentions[-max(1, max_items) :]
-            self.upsert_session_profile_sync(profile)
+            with self._connect() as conn:
+                conn.execute(
+                    """INSERT INTO session_profiles
+                    (umo, pending_mentions, pending_mention_seq, updated_at)
+                    VALUES (?, ?, 1, ?) ON CONFLICT(umo) DO UPDATE SET
+                    pending_mentions = excluded.pending_mentions,
+                    pending_mention_seq = session_profiles.pending_mention_seq + 1,
+                    updated_at = excluded.updated_at""",
+                    (
+                        umo,
+                        json.dumps(profile.pending_mentions, ensure_ascii=False),
+                        now_ts(),
+                    ),
+                )
+            profile.pending_mention_seq += 1
         return profile
 
     def clear_pending_mentions_sync(self, umo: str) -> None:
         """Clear queued sleep-time @mentions after a catch-up attempt."""
-        profile = self.get_session_profile_sync(umo)
-        if profile is None or not profile.pending_mentions:
-            return
-        profile.pending_mentions = []
-        self.upsert_session_profile_sync(profile)
+        with self._connect() as conn:
+            conn.execute(
+                "UPDATE session_profiles SET pending_mentions = '[]', updated_at = ? WHERE umo = ?",
+                (now_ts(), umo),
+            )
+
+    def record_delivery_sync(
+        self, umo: str, handled_through: int | None = None
+    ) -> None:
+        """Update delivery counters and acknowledge only the captured queue.
+
+        Args:
+            umo: Session that received the message.
+            handled_through: Append sequence captured before generation, or None
+                when the caller did not generate a reply to queued mentions.
+        """
+        with self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            row = conn.execute(
+                "SELECT * FROM session_profiles WHERE umo = ?", (umo,)
+            ).fetchone()
+            if row is None:
+                return
+            profile = self._row_to_profile(row)
+            ts = now_ts()
+            today = datetime.fromtimestamp(ts).date().isoformat()
+            count = (
+                profile.proactive_count_today if profile.proactive_date == today else 0
+            )
+            pending = profile.pending_mentions
+            if handled_through is not None:
+                # Each append increments the sequence even when the bounded queue
+                # drops its oldest entry. Preserve every append after the snapshot,
+                # including messages with identical text.
+                new_count = max(0, profile.pending_mention_seq - handled_through)
+                pending = pending[-new_count:] if new_count else []
+            conn.execute(
+                """UPDATE session_profiles SET last_proactive_at = ?,
+                proactive_date = ?, proactive_count_today = ?,
+                pending_mentions = ?, updated_at = ? WHERE umo = ?""",
+                (
+                    ts,
+                    today,
+                    count + 1,
+                    json.dumps(pending, ensure_ascii=False),
+                    ts,
+                    umo,
+                ),
+            )
+
+    async def record_delivery(
+        self, umo: str, handled_through: int | None = None
+    ) -> None:
+        """Persist delivery metadata without overwriting concurrent session edits."""
+        async with self._lock:
+            await asyncio.to_thread(self.record_delivery_sync, umo, handled_through)
+
+    async def update_session_impression(self, umo: str, summary: str) -> None:
+        """Update only the impression, preserving concurrent queue and mute edits."""
+        async with self._lock:
+            await asyncio.to_thread(self._update_session_impression_sync, umo, summary)
+
+    def _update_session_impression_sync(self, umo: str, summary: str) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                "UPDATE session_profiles SET impression_summary = ?, updated_at = ? WHERE umo = ?",
+                (summary, now_ts(), umo),
+            )
 
     def load_session_last_seen_sync(self) -> dict[str, float]:
         """Return persisted ``{umo: last_seen_at}`` for all sessions with recorded activity."""
@@ -753,9 +962,7 @@ class ResidentStorage:
 
     async def append_pending_mention(self, umo: str, text: str) -> SessionProfile:
         async with self._lock:
-            return await asyncio.to_thread(
-                self.append_pending_mention_sync, umo, text
-            )
+            return await asyncio.to_thread(self.append_pending_mention_sync, umo, text)
 
     async def clear_pending_mentions(self, umo: str) -> None:
         async with self._lock:
@@ -784,6 +991,34 @@ class ResidentStorage:
         """Persist the self-evolving persona profile."""
         profile.updated_at = now_ts()
         with self._connect() as conn:
+            previous = conn.execute(
+                "SELECT * FROM agent_self_profile WHERE id = 1"
+            ).fetchone()
+            current = {
+                "traits": profile.evolved_traits[:300],
+                "habits": profile.evolved_habits[:300],
+                "obsessions": profile.current_obsessions[:300],
+            }
+            changes = []
+            for field, column in (
+                ("traits", "evolved_traits"),
+                ("habits", "evolved_habits"),
+                ("obsessions", "current_obsessions"),
+            ):
+                before = str(previous[column]) if previous else ""
+                if before != current[field]:
+                    changes.append(
+                        {"field": field, "before": before, "after": current[field]}
+                    )
+            if changes:
+                conn.execute(
+                    "INSERT INTO evolution_history (created_at, profile, changes) VALUES (?, ?, ?)",
+                    (
+                        profile.updated_at,
+                        json.dumps(current, ensure_ascii=False),
+                        json.dumps(changes, ensure_ascii=False),
+                    ),
+                )
             conn.execute(
                 """
                 INSERT INTO agent_self_profile (
@@ -836,9 +1071,7 @@ class ResidentStorage:
             last_recalled_at=float(row["last_recalled_at"]),
         )
 
-    def add_life_memory_sync(
-        self, memory: LifeMemory, max_items: int = 40
-    ) -> int:
+    def add_life_memory_sync(self, memory: LifeMemory, max_items: int = 40) -> int:
         """Persist a long-term inner-life milestone, deduplicating and pruning excess."""
         content = " ".join(str(memory.content or "").split())[:200]
         if not content:
@@ -851,10 +1084,18 @@ class ResidentStorage:
             ).fetchall()
             for row in existing:
                 old = str(row["content"])
-                if content == old or (min(len(content), len(old)) >= 6 and (content in old or old in content)):
+                if content == old or (
+                    min(len(content), len(old)) >= 6
+                    and (content in old or old in content)
+                ):
                     conn.execute(
                         "UPDATE life_memories SET content = ?, salience = ?, kind = ? WHERE id = ?",
-                        (content, max(float(row["salience"]), salience), kind, int(row["id"])),
+                        (
+                            content,
+                            max(float(row["salience"]), salience),
+                            kind,
+                            int(row["id"]),
+                        ),
                     )
                     return int(row["id"])
 
@@ -947,15 +1188,16 @@ class ResidentStorage:
                     f"SELECT action, inner_thought FROM life_logs WHERE {l_clauses} ORDER BY created_at DESC LIMIT ?",
                     tuple(l_params),
                 ).fetchall():
-                    snippet = str(row["inner_thought"] or "").strip() or str(row["action"] or "").strip()
+                    snippet = (
+                        str(row["inner_thought"] or "").strip()
+                        or str(row["action"] or "").strip()
+                    )
                     if snippet:
                         _add(f"[过往经历] {row['action']}：{snippet[:80]}")
 
         return results[:cap]
 
-    async def add_life_memory(
-        self, memory: LifeMemory, max_items: int = 40
-    ) -> int:
+    async def add_life_memory(self, memory: LifeMemory, max_items: int = 40) -> int:
         async with self._lock:
             return await asyncio.to_thread(self.add_life_memory_sync, memory, max_items)
 
@@ -965,4 +1207,6 @@ class ResidentStorage:
 
     async def search_inner_memories(self, query: str, limit: int = 4) -> list[str]:
         async with self._lock:
-            return await asyncio.to_thread(self.search_inner_memories_sync, query, limit)
+            return await asyncio.to_thread(
+                self.search_inner_memories_sync, query, limit
+            )

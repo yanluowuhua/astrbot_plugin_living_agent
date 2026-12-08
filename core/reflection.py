@@ -5,7 +5,8 @@ from __future__ import annotations
 import json
 import logging
 import re
-from datetime import date, datetime, time as dt_time, timedelta
+from datetime import date, datetime, timedelta
+from datetime import time as dt_time
 from typing import TYPE_CHECKING, Any
 
 from .llm import call_text_chat, resolve_provider
@@ -16,6 +17,7 @@ from .models import (
     LifeMemory,
     SessionProfile,
     clamp01,
+    now_ts,
 )
 from .storage import ResidentStorage
 
@@ -157,8 +159,7 @@ def split_log_chunks(
         while end < total:
             next_len = lengths[end]
             if end > start and (
-                used_chars + next_len > budget_chars
-                or (end - start) >= budget_items
+                used_chars + next_len > budget_chars or (end - start) >= budget_items
             ):
                 break
             used_chars += next_len
@@ -210,22 +211,6 @@ def _extract_json_object(raw_text: str) -> dict[str, Any] | None:
         except json.JSONDecodeError:
             return None
     return data if isinstance(data, dict) else None
-
-
-def _deterministic_summary(logs: list[LifeLogEntry]) -> str:
-    """0-LLM fallback summary so reflection survives model failures."""
-    actions: list[str] = []
-    for entry in logs:
-        action = entry.action.strip()
-        if action and action not in actions:
-            actions.append(action)
-    parts: list[str] = []
-    if actions:
-        parts.append("今天" + "、".join(actions[-6:]) + "。")
-    thoughts = [entry.inner_thought.strip() for entry in logs if entry.inner_thought.strip()]
-    if thoughts:
-        parts.append(f"最后脑子里想的是：{thoughts[-1][:80]}")
-    return (" ".join(parts) or "今天过得很安静，没什么特别的事。")[:300]
 
 
 class ReflectionEngine:
@@ -354,22 +339,41 @@ class ReflectionEngine:
         if not logs:
             return False
 
+        try:
+            max_retries = max(0, min(20, int(self._cfg.get("max_retries", 3))))
+        except (TypeError, ValueError):
+            max_retries = 3
+        if not await self.storage.claim_reflection_attempt(
+            target_str, max_retries + 1, now_ts(), force=force
+        ):
+            return False
+
         use_impressions = self._enable_session_impressions()
-        sessions = (
-            await self.storage.list_enabled_sessions() if use_impressions else []
-        )
+        sessions = await self.storage.list_enabled_sessions() if use_impressions else []
         self_profile = await self.storage.load_self_profile()
         existing_memories = await self.storage.list_life_memories(limit=6)
-        summary, impressions, evolution, new_memories, tokens = await self._generate(
-            today=target_str,
-            logs=logs,
-            sessions=sessions,
-            self_profile=self_profile,
-            existing_memories=existing_memories,
-            use_impressions=use_impressions,
-        )
-        if not summary:
-            summary = _deterministic_summary(logs)
+        try:
+            (
+                summary,
+                impressions,
+                evolution,
+                new_memories,
+                tokens,
+            ) = await self._generate(
+                today=target_str,
+                logs=logs,
+                sessions=sessions,
+                self_profile=self_profile,
+                existing_memories=existing_memories,
+                use_impressions=use_impressions,
+            )
+            if not summary:
+                raise ValueError("Reflection returned an empty daily memory")
+        except Exception as exc:  # noqa: BLE001 - retry without inventing a diary
+            logger.warning(
+                "Reflection for %s failed; retry budget retained: %s", target_str, exc
+            )
+            return False
 
         await self.storage.upsert_daily_memory(target_str, summary)
 
@@ -379,8 +383,9 @@ class ReflectionEngine:
                 new_impression = impressions.get(profile.umo)
                 if not new_impression:
                     continue
-                profile.impression_summary = new_impression[:max_chars]
-                await self.storage.upsert_session_profile(profile)
+                await self.storage.update_session_impression(
+                    profile.umo, new_impression[:max_chars]
+                )
 
         for item in new_memories:
             await self.storage.add_life_memory(
@@ -432,7 +437,7 @@ class ReflectionEngine:
         existing_memories: list[LifeMemory] | None = None,
         use_impressions: bool = False,
     ) -> tuple[str, dict[str, str], dict[str, str], list[LifeMemory], int]:
-        """Ask the chat (or decision) model for a reflection; fall back safely."""
+        """Ask the model for reflection; propagate failures to the retry scheduler."""
         providers_cfg = self.config.get("providers", {})
         provider_id = str(providers_cfg.get("chat_provider_id") or "").strip()
         if not provider_id:
@@ -440,8 +445,7 @@ class ReflectionEngine:
         umo = sessions[0].umo if sessions else None
         provider = await resolve_provider(self.context, provider_id, umo)
         if provider is None:
-            logger.warning("No provider available for reflection; using fallback summary.")
-            return _deterministic_summary(logs), {}, {}, [], 0
+            raise RuntimeError("No provider available for reflection")
 
         compacted = compact_logs_for_reflection(logs)
         chunks = split_log_chunks(
@@ -473,13 +477,13 @@ class ReflectionEngine:
     def _parse_reflection_payload(
         self,
         data: dict[str, Any],
-        logs_for_fallback: list[LifeLogEntry],
         sessions: list[SessionProfile],
         use_impressions: bool,
     ) -> tuple[str, dict[str, str], dict[str, str], list[LifeMemory]]:
-        summary = str(data.get("daily_memory") or "").strip()
-        if not summary:
-            summary = _deterministic_summary(logs_for_fallback)
+        summary = data.get("daily_memory")
+        if not isinstance(summary, str) or not summary.strip():
+            raise ValueError("Reflection must contain a nonempty daily_memory")
+        summary = summary.strip()
 
         impressions: dict[str, str] = {}
         if use_impressions:
@@ -552,25 +556,20 @@ class ReflectionEngine:
             if use_impressions
             else REFLECT_SYSTEM_PROMPT
         )
-        try:
-            raw_text, tokens = await call_text_chat(
-                provider,
-                prompt=prompt,
-                system_prompt=system_prompt,
-                timeout_seconds=self._request_timeout(),
-                session_id="resident_consciousness_reflect",
-            )
-        except Exception as exc:  # noqa: BLE001 - reflection must not break the loop
-            logger.warning("Reflection LLM call failed: %s", exc)
-            return _deterministic_summary(logs), {}, {}, [], 0
+        raw_text, tokens = await call_text_chat(
+            provider,
+            prompt=prompt,
+            system_prompt=system_prompt,
+            timeout_seconds=self._request_timeout(),
+            session_id="resident_consciousness_reflect",
+        )
 
         data = _extract_json_object(raw_text)
         if data is None:
-            logger.warning("Reflection returned unparseable JSON; using fallback summary.")
-            return _deterministic_summary(logs), {}, {}, [], tokens
+            raise ValueError("Reflection returned unparseable JSON")
 
         summary, impressions, evolution, new_memories = self._parse_reflection_payload(
-            data, logs, sessions, use_impressions
+            data, sessions, use_impressions
         )
         return summary, impressions, evolution, new_memories, tokens
 
@@ -598,7 +597,10 @@ class ReflectionEngine:
             end_stamp = datetime.fromtimestamp(chunk[-1].created_at).strftime("%H:%M")
             span = f"{start_stamp}-{end_stamp}"
 
-            lines = [f"[日期] {today}", f"[时段] 第 {idx + 1}/{len(chunks)} 段（{span}）"]
+            lines = [
+                f"[日期] {today}",
+                f"[时段] 第 {idx + 1}/{len(chunks)} 段（{span}）",
+            ]
             if overlap:
                 lines.extend(["", "[上文前情（仅作衔接参考，不要重复总结）]"])
                 lines.extend(_format_log_line(entry) for entry in overlap)
@@ -640,10 +642,14 @@ class ReflectionEngine:
                             if u in allowed_umos and s:
                                 impression_hints[u] = s[: self._impression_max_chars()]
             except Exception as exc:  # noqa: BLE001 - partial chunk failure survives
-                logger.warning("Reflection chunk %d/%d failed: %s", idx + 1, len(chunks), exc)
+                logger.warning(
+                    "Reflection chunk %d/%d failed: %s", idx + 1, len(chunks), exc
+                )
 
             if not chunk_text:
-                chunk_text = _deterministic_summary(chunk)
+                raise ValueError(
+                    f"Reflection chunk {idx + 1} did not produce a valid summary"
+                )
             chunk_summaries.append(f"- [{span}] {chunk_text[:220]}")
 
         # Reduce phase: merge all time segments into unified daily reflection.
@@ -666,18 +672,31 @@ class ReflectionEngine:
         if self_profile is not None and not self_profile.is_empty():
             reduce_lines.extend(["", "[当前自我演化档案]"])
             if self_profile.evolved_traits.strip():
-                reduce_lines.append(f"- 性格微调：{self_profile.evolved_traits.strip()}")
+                reduce_lines.append(
+                    f"- 性格微调：{self_profile.evolved_traits.strip()}"
+                )
             if self_profile.evolved_habits.strip():
-                reduce_lines.append(f"- 习惯漂移：{self_profile.evolved_habits.strip()}")
+                reduce_lines.append(
+                    f"- 习惯漂移：{self_profile.evolved_habits.strip()}"
+                )
             if self_profile.current_obsessions.strip():
-                reduce_lines.append(f"- 最近惦记：{self_profile.current_obsessions.strip()}")
+                reduce_lines.append(
+                    f"- 最近惦记：{self_profile.current_obsessions.strip()}"
+                )
         if use_impressions and sessions:
             reduce_lines.extend(["", "[当前群友/会话印象]"])
             for profile in sessions[:15]:
-                base_imp = impression_hints.get(profile.umo) or profile.impression_summary.strip() or "（还没有印象）"
+                base_imp = (
+                    impression_hints.get(profile.umo)
+                    or profile.impression_summary.strip()
+                    or "（还没有印象）"
+                )
                 reduce_lines.append(f"- {profile.umo}：{base_imp[:120]}")
         reduce_lines.extend(
-            ["", "请将全天各分段整合成最终的日记忆、长期生命印记与自我演化。只输出 JSON。"]
+            [
+                "",
+                "请将全天各分段整合成最终的日记忆、长期生命印记与自我演化。只输出 JSON。",
+            ]
         )
 
         system_prompt = (
@@ -696,10 +715,9 @@ class ReflectionEngine:
             total_tokens += merge_tokens
             merged_data = _extract_json_object(raw_merge)
             if merged_data is not None:
-                all_logs = [entry for chunk in chunks for entry in chunk]
                 summary, impressions, evolution, new_memories = (
                     self._parse_reflection_payload(
-                        merged_data, all_logs, sessions, use_impressions
+                        merged_data, sessions, use_impressions
                     )
                 )
                 if not new_memories and candidate_memories:
@@ -707,19 +725,9 @@ class ReflectionEngine:
                 if use_impressions and not impressions and impression_hints:
                     impressions = impression_hints
                 return summary, impressions, evolution, new_memories, total_tokens
-        except Exception as exc:  # noqa: BLE001 - merge fallback preserves chunk work
-            logger.warning("Reflection merge call failed: %s", exc)
-
-        fallback_summary = " ".join(
-            line.split("] ", 1)[-1] for line in chunk_summaries
-        )[:400]
-        return (
-            fallback_summary or _deterministic_summary([e for c in chunks for e in c]),
-            impression_hints if use_impressions else {},
-            {},
-            candidate_memories[:3],
-            total_tokens,
-        )
+        except Exception as exc:
+            raise RuntimeError("Reflection merge failed") from exc
+        raise ValueError("Reflection merge returned unparseable JSON")
 
     def _build_prompt(
         self,

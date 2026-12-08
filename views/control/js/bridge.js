@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Bridge — AstrBotPluginView discovery, theme sync, preview fallback
+   Bridge — AstrBotPluginView discovery and theme sync
    ========================================================================== */
 
 import { sleep } from "./ui.js";
@@ -8,21 +8,14 @@ const BRIDGE_TIMEOUT_MS = 3500;
 
 export async function resolveBridge() {
   let bridge = window.AstrBotPluginView;
-  let preview = false;
 
   if (!bridge) {
     await sleep(300);
     bridge = window.AstrBotPluginView;
   }
 
-  if (!bridge) {
-    await import("./preview/mock-bridge.js");
-    bridge = window.AstrBotPluginView;
-    preview = true;
-  }
-
   if (!bridge || typeof bridge.ready !== "function") {
-    throw new Error("AstrBot Bridge 没有注入，无法读取插件数据。");
+    throw new Error("数据获取失败：AstrBot Bridge 未加载，无法读取插件数据。");
   }
 
   const ctx = await Promise.race([
@@ -35,7 +28,7 @@ export async function resolveBridge() {
     ),
   ]);
 
-  return { bridge, ctx: ctx || {}, preview };
+  return { bridge, ctx: ctx || {} };
 }
 
 export function applyHostTheme(ctx) {

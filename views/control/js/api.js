@@ -34,6 +34,14 @@ export function createApi(bridge) {
 
   return {
     get: (path, params) => call("GET", path, params),
-    post: (path, body) => call("POST", path, body),
+    post: (path, body) =>
+      call(
+        "POST",
+        path,
+        body,
+        path === "actions/tick" || path === "actions/reflect"
+          ? 15 * 60 * 1000
+          : DEFAULT_TIMEOUT
+      ),
   };
 }

@@ -6,7 +6,8 @@ import asyncio
 import json
 import tempfile
 import unittest
-from datetime import datetime, time as dt_time, timedelta
+from datetime import datetime, timedelta
+from datetime import time as dt_time
 from pathlib import Path
 
 from core.consciousness import ConsciousnessLoop
@@ -80,9 +81,7 @@ RSS_XML = """<?xml version="1.0" encoding="UTF-8"?>
 </rss>
 """
 
-WEATHER_JSON = json.dumps(
-    {"current": {"temperature_2m": 23.5, "weather_code": 1}}
-)
+WEATHER_JSON = json.dumps({"current": {"temperature_2m": 23.5, "weather_code": 1}})
 
 
 class WorldSparkTests(unittest.IsolatedAsyncioTestCase):
@@ -239,18 +238,14 @@ class M5StorageTests(unittest.TestCase):
                 )
             )
         window = self.storage.get_life_logs_between_sync(0, 2000, limit=3)
-        self.assertEqual(
-            [entry.action for entry in window], ["a2", "a3", "a4"]
-        )
+        self.assertEqual([entry.action for entry in window], ["a2", "a3", "a4"])
 
     def test_prune_old_data(self) -> None:
         now = now_ts()
         self.storage.append_life_log_sync(
             LifeLogEntry(created_at=now - 100 * 86400, action="old")
         )
-        self.storage.append_life_log_sync(
-            LifeLogEntry(created_at=now, action="new")
-        )
+        self.storage.append_life_log_sync(LifeLogEntry(created_at=now, action="new"))
         self.storage.add_mind_thread_sync(
             MindThread(
                 topic="old resumed",
@@ -290,7 +285,9 @@ class M5StorageTests(unittest.TestCase):
         assert today is not None
         self.assertEqual(today.summary, "今天泡了咖啡")
         recent = self.storage.get_recent_daily_memories_sync(limit=2)
-        self.assertEqual([memory.date for memory in recent], ["2026-12-02", "2026-12-01"])
+        self.assertEqual(
+            [memory.date for memory in recent], ["2026-12-02", "2026-12-01"]
+        )
 
         self.storage.upsert_daily_memory_sync("2026-12-02", "更新后的总结")
         today = self.storage.get_daily_memory_sync("2026-12-02")
@@ -393,9 +390,7 @@ class ReflectionTests(unittest.IsolatedAsyncioTestCase):
             ],
             token_cost=33,
         )
-        engine = ReflectionEngine(
-            FakeContext(provider), self._config(), self.storage
-        )
+        engine = ReflectionEngine(FakeContext(provider), self._config(), self.storage)
         ran = await engine.maybe_reflect(self.state, self.now_dt)
         self.assertTrue(ran)
 
@@ -436,9 +431,7 @@ class ReflectionTests(unittest.IsolatedAsyncioTestCase):
             ],
             token_cost=7,
         )
-        engine = ReflectionEngine(
-            FakeContext(provider), self._config(), self.storage
-        )
+        engine = ReflectionEngine(FakeContext(provider), self._config(), self.storage)
         morning = datetime.combine(self.now_dt.date(), dt_time(10, 0))
         self.assertTrue(await engine.maybe_reflect(self.state, morning))
 
@@ -447,21 +440,18 @@ class ReflectionTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("散步", memory.summary)
         self.assertFalse(await engine.maybe_reflect(self.state, morning))
 
-    async def test_reflection_falls_back_when_provider_fails(self) -> None:
+    async def test_reflection_failure_does_not_persist_a_diary(self) -> None:
         provider = ScriptedProvider([])
         provider.fail = True
-        engine = ReflectionEngine(
-            FakeContext(provider), self._config(), self.storage
-        )
+        engine = ReflectionEngine(FakeContext(provider), self._config(), self.storage)
         ran = await engine.reflect_now(self.state, self.now_dt, force=True)
-        self.assertTrue(ran)
+        self.assertFalse(ran)
 
         memory = await self.storage.get_daily_memory(self.today)
-        assert memory is not None
-        self.assertIn("泡咖啡", memory.summary)
+        self.assertIsNone(memory)
 
         logs = await self.storage.get_recent_life_logs(limit=1)
-        self.assertEqual(logs[0].token_cost, 0)
+        self.assertNotEqual(logs[0].action, "睡前复盘")
 
     async def test_no_logs_means_no_reflection(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -480,6 +470,9 @@ class M5PromptAndLoopTests(unittest.IsolatedAsyncioTestCase):
         with tempfile.TemporaryDirectory() as tmp:
             storage = ResidentStorage(Path(tmp) / "serial.db")
             await storage.init_db()
+            await storage.save_state(
+                HomeostasisState(location="客厅", current_action="看书")
+            )
 
             class SlowReflection:
                 def __init__(self) -> None:
@@ -578,7 +571,10 @@ class M5PromptAndLoopTests(unittest.IsolatedAsyncioTestCase):
         coupler = InteractionCoupler(
             FakeContext(provider),
             {
-                "providers": {"chat_provider_id": "chat", "request_timeout_seconds": 10},
+                "providers": {
+                    "chat_provider_id": "chat",
+                    "request_timeout_seconds": 10,
+                },
                 "persona": {"role_name": "小醒", "core_tags": "爱吐槽"},
                 "social": {},
                 "debug": {"dry_run": True},
@@ -590,9 +586,7 @@ class M5PromptAndLoopTests(unittest.IsolatedAsyncioTestCase):
             state=HomeostasisState(location="客厅", current_action="看窗外"),
             decision=DecisionOutput(inner_thought="想吐槽天气"),
             recent_logs=[],
-            profile=SessionProfile(
-                umo=UMO, impression_summary="这个群喜欢聊游戏"
-            ),
+            profile=SessionProfile(umo=UMO, impression_summary="这个群喜欢聊游戏"),
             world_lines=["天气：晴，23°C", "新游戏发布"],
         )
         self.assertIn("天气", text)
@@ -665,15 +659,16 @@ class M5PromptAndLoopTests(unittest.IsolatedAsyncioTestCase):
                 "reflect": {"enabled": True, "hour": 23},
             }
             reflection = FakeReflection()
+            await storage.save_state(
+                HomeostasisState(location="客厅", current_action="看书")
+            )
             loop = ConsciousnessLoop(
                 context=FakeContext(provider),
                 config=config,
                 storage=storage,
                 homeostasis=HomeostasisEngine(config),
                 perception=BystanderBuffer(),
-                interaction=InteractionCoupler(
-                    FakeContext(provider), config, storage
-                ),
+                interaction=InteractionCoupler(FakeContext(provider), config, storage),
                 world=FakeWorld(),
                 reflection=reflection,
             )

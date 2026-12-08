@@ -14,7 +14,6 @@ from core.homeostasis import HomeostasisEngine
 from core.interaction import InteractionCoupler
 from core.models import (
     BystanderMessage,
-    DecisionOutput,
     HomeostasisState,
     LifeLogEntry,
     MindThread,
@@ -173,8 +172,16 @@ class EngineAndCouplerTests(unittest.TestCase):
     def test_bystander_buffer_cursor_isolation(self) -> None:
         buf = BystanderBuffer()
         t0 = now_ts()
-        buf.push(BystanderMessage("umo:a", "u1", "A", "hello", is_at_bot=False, timestamp=t0 + 1))
-        buf.push(BystanderMessage("umo:b", "u2", "B", "@bot hi", is_at_bot=True, timestamp=t0 + 2))
+        buf.push(
+            BystanderMessage(
+                "umo:a", "u1", "A", "hello", is_at_bot=False, timestamp=t0 + 1
+            )
+        )
+        buf.push(
+            BystanderMessage(
+                "umo:b", "u2", "B", "@bot hi", is_at_bot=True, timestamp=t0 + 2
+            )
+        )
 
         radar1 = buf.consume_radar(allowed_umos=["umo:a", "umo:b"])
         by_umo = {r.umo: r for r in radar1}
@@ -190,7 +197,9 @@ class EngineAndCouplerTests(unittest.TestCase):
     def test_signal_classifier_returns_deltas(self) -> None:
         clf = SignalClassifier()
         delta_at = clf.classify(BystanderMessage("u", "1", "n", "hi", is_at_bot=True))
-        delta_plain = clf.classify(BystanderMessage("u", "1", "n", "hi", is_at_bot=False))
+        delta_plain = clf.classify(
+            BystanderMessage("u", "1", "n", "hi", is_at_bot=False)
+        )
         self.assertGreater(delta_at["arousal"], delta_plain["arousal"])
 
     def test_proactive_cooldown_and_daily_limit(self) -> None:
@@ -199,7 +208,9 @@ class EngineAndCouplerTests(unittest.TestCase):
             storage.init_db_sync()
             coupler = InteractionCoupler(
                 context=None,
-                config={"social": {"group_cooldown_minutes": 60, "daily_proactive_limit": 2}},
+                config={
+                    "social": {"group_cooldown_minutes": 60, "daily_proactive_limit": 2}
+                },
                 storage=storage,
             )
             profile = SessionProfile(umo="qq:GroupMessage:999", enabled=True)
@@ -218,7 +229,7 @@ class EngineAndCouplerTests(unittest.TestCase):
 
     def test_decision_json_fallback(self) -> None:
         fallback = parse_decision_json("not valid json {{{")
-        self.assertEqual(fallback.current_action, "继续发呆")
+        self.assertEqual(fallback.current_action, "")
         self.assertFalse(fallback.want_to_talk)
 
         parsed = parse_decision_json(
@@ -243,7 +254,10 @@ class ConsciousnessLifecycleTests(unittest.IsolatedAsyncioTestCase):
         with tempfile.TemporaryDirectory() as tmp:
             storage = ResidentStorage(Path(tmp) / "loop.db")
             await storage.init_db()
-            cfg = {"schedule": {"tick_interval_seconds": 60}, "debug": {"dry_run": True}}
+            cfg = {
+                "schedule": {"tick_interval_seconds": 60},
+                "debug": {"dry_run": True},
+            }
             loop = ConsciousnessLoop(
                 context=None,
                 config=cfg,
@@ -255,9 +269,9 @@ class ConsciousnessLifecycleTests(unittest.IsolatedAsyncioTestCase):
             await loop.start()
             self.assertTrue(loop.is_running)
             woke = await loop.run_once(force_wake=True)
-            self.assertTrue(woke)
+            self.assertFalse(woke)
             logs = await storage.get_recent_life_logs(limit=5)
-            self.assertGreaterEqual(len(logs), 1)
+            self.assertEqual(logs, [])
             await loop.stop()
             self.assertFalse(loop.is_running)
 
@@ -278,21 +292,33 @@ class MainPluginImportTest(unittest.TestCase):
             api_star_mod = types.ModuleType("astrbot.api.star")
 
             class _FakeLogger:
-                def info(self, *a, **kw): pass
-                def debug(self, *a, **kw): pass
-                def warning(self, *a, **kw): pass
-                def error(self, *a, **kw): pass
-                def exception(self, *a, **kw): pass
+                def info(self, *a, **kw):
+                    pass
+
+                def debug(self, *a, **kw):
+                    pass
+
+                def warning(self, *a, **kw):
+                    pass
+
+                def error(self, *a, **kw):
+                    pass
+
+                def exception(self, *a, **kw):
+                    pass
 
             class _AstrBotConfig(dict):
-                def save_config(self): pass
+                def save_config(self):
+                    pass
 
             class _Star:
-                def __init__(self, context): self.context = context
+                def __init__(self, context):
+                    self.context = context
 
             class _StarTools:
                 @staticmethod
-                def get_data_dir(): return data_dir
+                def get_data_dir():
+                    return data_dir
 
             class _CommandGroup:
                 def command(self, *a, **kw):
@@ -306,15 +332,24 @@ class MainPluginImportTest(unittest.TestCase):
                     ADMIN = "ADMIN"
 
                 @staticmethod
-                def on_astrbot_loaded(): return lambda fn: fn
+                def on_astrbot_loaded():
+                    return lambda fn: fn
+
                 @staticmethod
-                def event_message_type(*a): return lambda fn: fn
+                def event_message_type(*a):
+                    return lambda fn: fn
+
                 @staticmethod
-                def on_llm_request(): return lambda fn: fn
+                def on_llm_request():
+                    return lambda fn: fn
+
                 @staticmethod
-                def command_group(*a): return lambda fn: _CommandGroup()
+                def command_group(*a):
+                    return lambda fn: _CommandGroup()
+
                 @staticmethod
-                def permission_type(*a): return lambda fn: fn
+                def permission_type(*a):
+                    return lambda fn: fn
 
             api_mod.AstrBotConfig = _AstrBotConfig
             api_mod.logger = _FakeLogger()
@@ -324,7 +359,7 @@ class MainPluginImportTest(unittest.TestCase):
             api_star_mod.Context = object
             api_star_mod.Star = _Star
             api_star_mod.StarTools = _StarTools
-            api_star_mod.register = lambda *a, **kw: (lambda cls: cls)
+            api_star_mod.register = lambda *a, **kw: lambda cls: cls
 
             stub_modules = {
                 "astrbot": astrbot_mod,
@@ -340,7 +375,9 @@ class MainPluginImportTest(unittest.TestCase):
 
                 repo_root = Path(__file__).resolve().parent.parent
                 pkg_name = "astrbot_plugin_living_agent"
-                pkg_spec = importlib.util.spec_from_loader(pkg_name, loader=None, is_package=True)
+                pkg_spec = importlib.util.spec_from_loader(
+                    pkg_name, loader=None, is_package=True
+                )
                 assert pkg_spec is not None
                 pkg_spec.submodule_search_locations = [str(repo_root)]
                 pkg_mod = importlib.util.module_from_spec(pkg_spec)

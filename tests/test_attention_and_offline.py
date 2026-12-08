@@ -38,7 +38,13 @@ from core.session_absence import (
     wrap_absence_block,
 )
 from core.storage import ResidentStorage
-from tests.test_m2_m3 import FakeContext, FakeProvider, install_fake_astrbot_event, restore_modules
+
+from tests.test_m2_m3 import (
+    FakeContext,
+    FakeProvider,
+    install_fake_astrbot_event,
+    restore_modules,
+)
 
 
 def _load_schema() -> dict:
@@ -55,21 +61,33 @@ def _load_plugin_module(data_dir: Path):
     api_star_mod = types.ModuleType("astrbot.api.star")
 
     class _FakeLogger:
-        def info(self, *a, **kw): pass
-        def debug(self, *a, **kw): pass
-        def warning(self, *a, **kw): pass
-        def error(self, *a, **kw): pass
-        def exception(self, *a, **kw): pass
+        def info(self, *a, **kw):
+            pass
+
+        def debug(self, *a, **kw):
+            pass
+
+        def warning(self, *a, **kw):
+            pass
+
+        def error(self, *a, **kw):
+            pass
+
+        def exception(self, *a, **kw):
+            pass
 
     class _AstrBotConfig(dict):
-        def save_config(self): pass
+        def save_config(self):
+            pass
 
     class _Star:
-        def __init__(self, context): self.context = context
+        def __init__(self, context):
+            self.context = context
 
     class _StarTools:
         @staticmethod
-        def get_data_dir(): return data_dir
+        def get_data_dir():
+            return data_dir
 
     class _CommandGroup:
         def command(self, *a, **kw):
@@ -83,15 +101,24 @@ def _load_plugin_module(data_dir: Path):
             ADMIN = "ADMIN"
 
         @staticmethod
-        def on_astrbot_loaded(): return lambda fn: fn
+        def on_astrbot_loaded():
+            return lambda fn: fn
+
         @staticmethod
-        def event_message_type(*a): return lambda fn: fn
+        def event_message_type(*a):
+            return lambda fn: fn
+
         @staticmethod
-        def on_llm_request(): return lambda fn: fn
+        def on_llm_request():
+            return lambda fn: fn
+
         @staticmethod
-        def command_group(*a): return lambda fn: _CommandGroup()
+        def command_group(*a):
+            return lambda fn: _CommandGroup()
+
         @staticmethod
-        def permission_type(*a): return lambda fn: fn
+        def permission_type(*a):
+            return lambda fn: fn
 
     api_mod.AstrBotConfig = _AstrBotConfig
     api_mod.logger = _FakeLogger()
@@ -101,7 +128,7 @@ def _load_plugin_module(data_dir: Path):
     api_star_mod.Context = object
     api_star_mod.Star = _Star
     api_star_mod.StarTools = _StarTools
-    api_star_mod.register = lambda *a, **kw: (lambda cls: cls)
+    api_star_mod.register = lambda *a, **kw: lambda cls: cls
 
     stub_modules = {
         "astrbot": astrbot_mod,
@@ -146,7 +173,9 @@ def _load_plugin_module(data_dir: Path):
 
 
 class SchemaDefaultsTests(unittest.TestCase):
-    def test_schema_has_attention_drift_and_session_absence_enabled_by_default(self) -> None:
+    def test_schema_has_attention_drift_and_session_absence_enabled_by_default(
+        self,
+    ) -> None:
         schema = _load_schema()
         self.assertIn("attention_drift", schema)
         self.assertIn("session_absence", schema)
@@ -197,7 +226,9 @@ class AttentionDriftTests(unittest.TestCase):
 
     def test_config_toggles_and_scope_defaults(self) -> None:
         group_default = build_attention_drift_block_for_chat({}, True, locale="zh-CN")
-        private_default = build_attention_drift_block_for_chat({}, False, locale="zh-CN")
+        private_default = build_attention_drift_block_for_chat(
+            {}, False, locale="zh-CN"
+        )
         self.assertIn("活跃联想", group_default)
         self.assertIn("轻微漂移", private_default)
 
@@ -223,7 +254,9 @@ class AttentionDriftTests(unittest.TestCase):
                 },
             }
         }
-        nested_block = build_attention_drift_block_for_chat(nested_cfg, True, locale="zh-CN")
+        nested_block = build_attention_drift_block_for_chat(
+            nested_cfg, True, locale="zh-CN"
+        )
         self.assertIn("强烈跳跃", nested_block)
         self.assertIn("宽松关联", nested_block)
         self.assertIn("活泼短反应", nested_block)
@@ -271,7 +304,13 @@ class SessionAbsenceTests(unittest.TestCase):
 
     def test_tracker_min_interval_repeat_rounds_and_toggle(self) -> None:
         tracker = SessionAbsenceTracker()
-        cfg = {"session_absence": {"enabled": True, "min_interval_seconds": 3600.0, "repeat_rounds": 2}}
+        cfg = {
+            "session_absence": {
+                "enabled": True,
+                "min_interval_seconds": 3600.0,
+                "repeat_rounds": 2,
+            }
+        }
 
         # First-ever request has no prior timestamp -> no injection.
         self.assertEqual(tracker.process_request("u1", cfg, current_ts=1000.0), "")
@@ -283,10 +322,16 @@ class SessionAbsenceTests(unittest.TestCase):
 
         # Next 2 rounds are suppressed even if spaced >= 1h apart.
         self.assertEqual(
-            tracker.process_request("u1", cfg, current_ts=2800.0 + 5 * 86400.0 + 4000.0), ""
+            tracker.process_request(
+                "u1", cfg, current_ts=2800.0 + 5 * 86400.0 + 4000.0
+            ),
+            "",
         )
         self.assertEqual(
-            tracker.process_request("u1", cfg, current_ts=2800.0 + 5 * 86400.0 + 8000.0), ""
+            tracker.process_request(
+                "u1", cfg, current_ts=2800.0 + 5 * 86400.0 + 8000.0
+            ),
+            "",
         )
 
         # After repeat_rounds exhausted, another >=1h silence triggers again.
@@ -298,7 +343,9 @@ class SessionAbsenceTests(unittest.TestCase):
         # mark_seen resets silence without triggering injection.
         base_ts = 2800.0 + 5 * 86400.0 + 12000.0
         tracker.mark_seen("u1", current_ts=base_ts + 7200.0)
-        self.assertEqual(tracker.process_request("u1", cfg, current_ts=base_ts + 7260.0), "")
+        self.assertEqual(
+            tracker.process_request("u1", cfg, current_ts=base_ts + 7260.0), ""
+        )
 
         # Disabled toggle suppresses injection.
         off_cfg = {"session_absence": {"enabled": False}}
@@ -352,7 +399,9 @@ class SessionAbsenceTests(unittest.TestCase):
 
 
 class IntegrationTests(unittest.IsolatedAsyncioTestCase):
-    async def test_proactive_speech_includes_drift_and_refreshes_last_seen(self) -> None:
+    async def test_proactive_speech_includes_drift_and_refreshes_last_seen(
+        self,
+    ) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             storage = ResidentStorage(Path(tmp) / "proactive.db")
             await storage.init_db()
@@ -409,7 +458,10 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
             await storage.init_db()
             tracker = SessionAbsenceTracker()
             tracker.process_request("qq:GroupMessage:888", {}, current_ts=5000.0)
-            cfg = {"schedule": {"tick_interval_seconds": 60}, "debug": {"dry_run": True}}
+            cfg = {
+                "schedule": {"tick_interval_seconds": 60},
+                "debug": {"dry_run": True},
+            }
             loop = ConsciousnessLoop(
                 context=None,
                 config=cfg,
@@ -435,6 +487,7 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
             data_dir.mkdir(parents=True, exist_ok=True)
             main_mod, cleanup = _load_plugin_module(data_dir)
             try:
+
                 class FakeEvent:
                     def __init__(self, umo: str, is_private: bool = False) -> None:
                         self.unified_msg_origin = umo
@@ -455,7 +508,9 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
                 # Seed a 5-day quiet session in SQLite.
                 seed_storage = ResidentStorage(data_dir / "resident_consciousness.db")
                 seed_storage.init_db_sync()
-                seed_storage.batch_update_last_seen_sync({group_umo: time.time() - 5 * 86400.0})
+                seed_storage.batch_update_last_seen_sync(
+                    {group_umo: time.time() - 5 * 86400.0}
+                )
 
                 async def _run() -> None:
                     # 1. Default config: both features enabled by default.
@@ -463,8 +518,12 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
                         context=object(),
                         config={"social": {"blocked_umos": [blocked_umo]}},
                     )
+                    plugin.loop.state.location = "客厅"
+                    plugin.loop.state.current_action = "看书"
                     req_group = FakeReq()
-                    await plugin.on_llm_request(FakeEvent(group_umo, is_private=False), req_group)
+                    await plugin.on_llm_request(
+                        FakeEvent(group_umo, is_private=False), req_group
+                    )
                     self.assertIn("[后台生活背景音", req_group.system_prompt)
                     self.assertIn("注意力漂移风格", req_group.system_prompt)
                     self.assertIn("活跃联想", req_group.system_prompt)
@@ -475,7 +534,9 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
 
                     # Blacklisted UMO receives neither drift nor session absence.
                     req_blocked = FakeReq()
-                    await plugin.on_llm_request(FakeEvent(blocked_umo, is_private=False), req_blocked)
+                    await plugin.on_llm_request(
+                        FakeEvent(blocked_umo, is_private=False), req_blocked
+                    )
                     self.assertEqual(req_blocked.system_prompt, "BASE")
                     self.assertEqual(req_blocked.extra_user_content_parts, [])
 
@@ -487,9 +548,13 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
                         }
                     }
                     private_umo = "qq:FriendMessage:2002"
-                    plugin.absence_tracker.load_from_map({private_umo: time.time() - 4 * 3600.0})
+                    plugin.absence_tracker.load_from_map(
+                        {private_umo: time.time() - 4 * 3600.0}
+                    )
                     req_priv = FakeReq()
-                    await plugin.on_llm_request(FakeEvent(private_umo, is_private=True), req_priv)
+                    await plugin.on_llm_request(
+                        FakeEvent(private_umo, is_private=True), req_priv
+                    )
                     self.assertNotIn("[后台生活背景音", req_priv.system_prompt)
                     self.assertIn("轻微漂移", req_priv.system_prompt)
                     self.assertEqual(len(req_priv.extra_user_content_parts), 1)

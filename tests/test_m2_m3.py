@@ -143,7 +143,7 @@ class _FakeMessageChain:
     def __init__(self) -> None:
         self.content = ""
 
-    def message(self, text: str) -> "_FakeMessageChain":
+    def message(self, text: str) -> _FakeMessageChain:
         self.content = text
         return self
 
@@ -193,9 +193,7 @@ class PerceptionAndParsingTests(unittest.TestCase):
         last = first
         for index in range(5):
             last = classifier.classify(
-                BystanderMessage(
-                    "umo:spam", "1", "n", "嗯", timestamp=1001.0 + index
-                )
+                BystanderMessage("umo:spam", "1", "n", "嗯", timestamp=1001.0 + index)
             )
         self.assertGreater(last["arousal"], first["arousal"])
         self.assertLess(last["social_battery"], first["social_battery"])
@@ -212,9 +210,7 @@ class PerceptionAndParsingTests(unittest.TestCase):
         buffer = BystanderBuffer()
         t0 = now_ts()
         buffer.push(
-            BystanderMessage(
-                "umo:a", "u1", "A", "今晚一起打游戏吗", timestamp=t0 + 1
-            )
+            BystanderMessage("umo:a", "u1", "A", "今晚一起打游戏吗", timestamp=t0 + 1)
         )
         buffer.push(
             BystanderMessage(
@@ -251,16 +247,12 @@ class PerceptionAndParsingTests(unittest.TestCase):
     def test_commit_only_advances_to_snapshot(self) -> None:
         buffer = BystanderBuffer()
         t0 = now_ts()
-        buffer.push(
-            BystanderMessage("umo:a", "u1", "A", "first", timestamp=t0 + 1)
-        )
+        buffer.push(BystanderMessage("umo:a", "u1", "A", "first", timestamp=t0 + 1))
         snapshot = buffer.consume_radar(["umo:a"], advance=False)
         self.assertEqual(snapshot[0].message_count, 1)
 
         # This message arrives while the decision model is thinking.
-        buffer.push(
-            BystanderMessage("umo:a", "u1", "A", "second", timestamp=t0 + 2)
-        )
+        buffer.push(BystanderMessage("umo:a", "u1", "A", "second", timestamp=t0 + 2))
         buffer.commit_radar(["umo:a"])
 
         remaining = buffer.consume_radar(["umo:a"], advance=False)
@@ -287,14 +279,16 @@ class PerceptionAndParsingTests(unittest.TestCase):
         self.assertTrue(fenced.want_to_talk)
 
         fallback = parse_decision_json("not valid json {{{")
-        self.assertEqual(fallback.current_action, "继续发呆")
+        self.assertEqual(fallback.current_action, "")
 
     def test_compact_recent_actions(self) -> None:
         compacted = compact_recent_actions(["泡茶", "泡茶。", "看云", "", "看云"])
         self.assertEqual(compacted, ["泡茶", "看云"])
 
     def test_state_note_compresses_radar(self) -> None:
-        engine = HomeostasisEngine({"persona": {"role_name": "小醒", "core_tags": "爱吐槽"}})
+        engine = HomeostasisEngine(
+            {"persona": {"role_name": "小醒", "core_tags": "爱吐槽"}}
+        )
         state = HomeostasisState(energy=0.6, location="客厅", current_action="泡茶")
         active = SessionRadarSummary(
             umo=UMO,
@@ -334,6 +328,9 @@ class ConsciousnessPulseTests(unittest.IsolatedAsyncioTestCase):
         self.storage = ResidentStorage(Path(self.tmp.name) / "pulse.db")
         await self.storage.init_db()
         await self.storage.set_session_enabled(UMO, True)
+        await self.storage.save_state(
+            HomeostasisState(location="客厅", current_action="看书")
+        )
 
     def _config(self, **overrides) -> dict:
         config = {
@@ -393,9 +390,7 @@ class ConsciousnessPulseTests(unittest.IsolatedAsyncioTestCase):
             ensure_ascii=False,
         )
         small = FakeProvider([decision_one], token_cost=42)
-        loop = self._build_loop(
-            self._config(), FakeContext({"small": small})
-        )
+        loop = self._build_loop(self._config(), FakeContext({"small": small}))
 
         woke = await loop.run_once(force_wake=True)
         self.assertTrue(woke)
@@ -443,9 +438,7 @@ class ConsciousnessPulseTests(unittest.IsolatedAsyncioTestCase):
         chat = FakeProvider(["刚泡了咖啡，苦得我清醒了。"], token_cost=17)
         manager = FakeConversationManager()
         context = FakeContext({"small": small, "chat": chat}, manager)
-        loop = self._build_loop(
-            self._config(debug={"dry_run": False}), context
-        )
+        loop = self._build_loop(self._config(debug={"dry_run": False}), context)
 
         saved_modules = install_fake_astrbot_event()
         try:
@@ -500,9 +493,7 @@ class ConsciousnessPulseTests(unittest.IsolatedAsyncioTestCase):
         small = FakeProvider([decision], token_cost=5)
         chat = FakeProvider(["抱歉刚在睡，现在醒啦。"], token_cost=8)
         context = FakeContext({"small": small, "chat": chat}, FakeConversationManager())
-        loop = self._build_loop(
-            self._config(debug={"dry_run": False}), context
-        )
+        loop = self._build_loop(self._config(debug={"dry_run": False}), context)
 
         saved_modules = install_fake_astrbot_event()
         try:
@@ -538,9 +529,7 @@ class ConsciousnessPulseTests(unittest.IsolatedAsyncioTestCase):
         small = FakeProvider([decision], token_cost=5)
         chat = FakeProvider(["在的。"], token_cost=8)
         context = FakeContext({"small": small, "chat": chat}, FakeConversationManager())
-        loop = self._build_loop(
-            self._config(debug={"dry_run": False}), context
-        )
+        loop = self._build_loop(self._config(debug={"dry_run": False}), context)
 
         await loop.run_once(force_wake=True)
 
@@ -566,9 +555,7 @@ class ConsciousnessPulseTests(unittest.IsolatedAsyncioTestCase):
         small = FakeProvider([decision], token_cost=5)
         chat = FakeProvider(["在的。"], token_cost=8)
         context = FakeContext({"small": small, "chat": chat}, FakeConversationManager())
-        loop = self._build_loop(
-            self._config(debug={"dry_run": True}), context
-        )
+        loop = self._build_loop(self._config(debug={"dry_run": True}), context)
 
         await loop.run_once(force_wake=True)
 
@@ -640,10 +627,10 @@ class ConsciousnessPulseTests(unittest.IsolatedAsyncioTestCase):
             self._config(), FakeContext({"small": BrokenProvider()})
         )
         woke = await loop.run_once(force_wake=True)
-        self.assertTrue(woke)
+        self.assertFalse(woke)
         logs = await self.storage.get_recent_life_logs(limit=1)
-        self.assertEqual(logs[0].action, loop.state.current_action)
-        self.assertIn("卡", logs[0].inner_thought)
+        self.assertEqual(logs, [])
+        self.assertEqual(loop.state.current_action, "看书")
 
 
 if __name__ == "__main__":

@@ -772,11 +772,29 @@ html[data-theme="dark"] .diary-card {
 /* strokes */
 
 .strokes {
-  margin-top: 4px;
+  margin-top: 22px;
+  padding: 26px 28px 30px;
+}
+
+.strokes > * {
+  position: relative;
+  z-index: 1;
+}
+
+.strokes .section-head {
+  margin: 0 0 6px;
+}
+
+.strokes .section-sub {
+  color: var(--muted);
 }
 
 .stroke-group {
   margin-top: 30px;
+}
+
+.strokes .section-head + .stroke-group {
+  margin-top: 22px;
 }
 
 .stroke-group__head {
@@ -794,7 +812,7 @@ html[data-theme="dark"] .diary-card {
   font-size: 18px;
   font-weight: 600;
   letter-spacing: 0.16em;
-  color: var(--ink-soft);
+  color: var(--ink);
 }
 
 .stroke-group__title svg {
@@ -804,16 +822,16 @@ html[data-theme="dark"] .diary-card {
 }
 
 .stroke-group__range {
-  font-size: 10.5px;
+  font-size: 11px;
   letter-spacing: 0.08em;
-  color: var(--faint);
+  color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
 
 .stroke-group__line {
   flex: 1;
   height: 1px;
-  background: linear-gradient(90deg, var(--line), transparent);
+  background: linear-gradient(90deg, var(--line-strong), transparent);
 }
 
 .stroke {
@@ -825,8 +843,9 @@ html[data-theme="dark"] .diary-card {
 
 .stroke__time {
   padding-top: 5px;
-  font-size: 11px;
-  color: var(--faint);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--muted);
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.04em;
   text-align: right;
@@ -844,7 +863,7 @@ html[data-theme="dark"] .diary-card {
   top: 0;
   bottom: -14px;
   width: 1px;
-  background: var(--line);
+  background: var(--line-strong);
 }
 
 .stroke-group__items .stroke:last-child .stroke__rail::before {
@@ -859,7 +878,7 @@ html[data-theme="dark"] .diary-card {
   margin-top: 9px;
   border-radius: 50%;
   background: var(--mood, var(--sage));
-  box-shadow: 0 0 0 4px var(--canvas);
+  box-shadow: 0 0 0 4px var(--paper-solid);
 }
 
 .stroke__body {
@@ -872,26 +891,28 @@ html[data-theme="dark"] .diary-card {
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
-  font-size: 10.5px;
-  color: var(--faint);
+  font-size: 11.5px;
+  color: var(--muted);
   letter-spacing: 0.04em;
 }
 
 .stroke__loc {
-  color: var(--muted);
+  color: var(--ink-soft);
+  font-weight: 500;
 }
 
 .stroke__loc::after {
   content: "·";
   margin-left: 8px;
-  color: var(--faint);
-  opacity: 0.6;
+  color: var(--muted);
+  opacity: 0.7;
 }
 
 .stroke__mood {
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  font-weight: 500;
 }
 
 .stroke__mood::before {
@@ -915,19 +936,19 @@ html[data-theme="dark"] .diary-card {
   font-family: var(--font-serif);
   font-size: 14.5px;
   line-height: 1.85;
-  color: var(--muted);
+  color: var(--ink-soft);
 }
 
 .stroke__thought::before {
   content: "「";
-  color: var(--faint);
-  opacity: 0.6;
+  color: var(--muted);
+  opacity: 0.75;
 }
 
 .stroke__thought::after {
   content: "」";
-  color: var(--faint);
-  opacity: 0.6;
+  color: var(--muted);
+  opacity: 0.75;
 }
 
 .speech {
@@ -964,27 +985,42 @@ html[data-theme="dark"] .diary-card {
 .canvas-foot {
   display: flex;
   justify-content: center;
-  margin: 46px 0 4px;
+  margin: 36px 0 4px;
 }
 
 .canvas-foot__inner {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 12px 18px;
+  gap: 10px 16px;
+  padding: 9px 22px;
+  border: 1px solid var(--glass-border);
+  border-radius: 999px;
+  background: linear-gradient(
+    180deg,
+    rgba(252, 248, 241, 0.86),
+    rgba(248, 243, 233, 0.78)
+  );
+  box-shadow: var(--glass-highlight), 0 14px 34px -22px rgba(34, 44, 30, 0.35);
+  backdrop-filter: var(--glass-blur-sm);
+  -webkit-backdrop-filter: var(--glass-blur-sm);
   font-family: var(--font-serif);
   font-size: 14.5px;
   letter-spacing: 0.05em;
-  color: var(--muted);
+  color: var(--ink-soft);
+}
+
+html[data-theme="dark"] .canvas-foot__inner {
+  background: linear-gradient(180deg, var(--glass-data), var(--glass-strong));
 }
 
 .canvas-foot__sep {
   width: 3px;
   height: 3px;
   border-radius: 50%;
-  background: var(--faint);
-  opacity: 0.7;
+  background: var(--muted);
+  opacity: 0.65;
 }
 
 /* reading mode canvas */
@@ -2206,6 +2242,10 @@ html.is-reading .reading-btn {
 
   .chart-svg {
     height: 200px;
+  }
+
+  .strokes {
+    padding: 20px 18px 22px;
   }
 
   .stroke {
@@ -3476,7 +3516,7 @@ html.is-reading .diary-sprig {
 .canvas-foot::before {
   content: "";
   position: absolute;
-  top: -6px;
+  top: -12px;
   left: 50%;
   width: 58px;
   height: 3px;
@@ -4283,7 +4323,8 @@ html[data-theme="dark"] .alert--danger {
 
 .settings-rail:hover,
 .settings-panel:hover,
-.life-card:hover {
+.life-card:hover,
+.strokes:hover {
   transform: none;
 }
 
@@ -4338,6 +4379,24 @@ html[data-theme="dark"] .diary-card {
   -webkit-backdrop-filter: blur(40px) saturate(122%);
 }
 
+.strokes {
+  background: linear-gradient(
+    180deg,
+    rgba(252, 248, 241, 0.88),
+    rgba(248, 243, 233, 0.82)
+  );
+  backdrop-filter: blur(42px) saturate(122%);
+  -webkit-backdrop-filter: blur(42px) saturate(122%);
+}
+
+html[data-theme="dark"] .strokes {
+  background: linear-gradient(
+    180deg,
+    rgba(36, 38, 42, 0.92),
+    rgba(30, 32, 36, 0.86)
+  );
+}
+
 /* floating labels and bars */
 .page-head,
 .date-strip,
@@ -4361,6 +4420,7 @@ html[data-theme="dark"] .settings-savebar {
 .overview-hero__panel,
 .life-chart,
 .life-card,
+.strokes,
 .settings-panel,
 .page-head {
   color: var(--ink);
@@ -4562,6 +4622,7 @@ html[data-theme="dark"] .topbar {
 
 .canvas-grid > .card,
 .chart-card,
+.strokes,
 .overview-grid > .card,
 .life-chart,
 .life-card,

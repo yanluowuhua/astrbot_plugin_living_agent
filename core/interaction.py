@@ -243,11 +243,20 @@ class InteractionCoupler:
             # not count it as a real proactive message.
             return "", tokens, False
 
+        latest = await self.storage.get_session_profile(umo)
+        if (
+            latest is None
+            or umo in (self.config.get("social", {}).get("blocked_umos") or [])
+            or not self.can_proactively_speak(latest, ignore_daily_limit=force_reply)
+            or not self.config.get("enabled", True)
+            or state.is_sleeping
+        ):
+            return "", tokens, False
+
         if not await self._send_and_sync(umo, text):
             return "", tokens, False
 
-        self.record_proactive_sent(profile)
-        await self.storage.upsert_session_profile(profile)
+        await self.storage.record_delivery(umo, profile.pending_mention_seq)
         if self.absence_tracker is not None:
             self.absence_tracker.mark_seen(umo)
         return text, tokens, True
@@ -291,7 +300,9 @@ class InteractionCoupler:
         impression = profile.impression_summary.strip() if profile else ""
         recalled_inner: list[str] = []
         try:
-            cue_text = f"{getattr(decision, 'inner_thought', '')} {recent_context[-300:]}"
+            cue_text = (
+                f"{getattr(decision, 'inner_thought', '')} {recent_context[-300:]}"
+            )
             cue_keywords = extract_keywords(cue_text, limit=5)
             if cue_keywords:
                 recalled_inner.extend(
@@ -354,9 +365,7 @@ class InteractionCoupler:
         if recent_context:
             prompt_parts.extend(["", "[目标会话最近的消息]", recent_context])
         if impression:
-            prompt_parts.extend(
-                ["", "[你对这个会话的长期印象]", impression[:160]]
-            )
+            prompt_parts.extend(["", "[你对这个会话的长期印象]", impression[:160]])
         if recalled_inner:
             prompt_parts.extend(
                 [
@@ -385,9 +394,7 @@ class InteractionCoupler:
             self.config.get("social", {}).get("multi_bubble_enabled", True)
         )
         bubble_hint = (
-            "如需分多条发送，可用 ||| 分隔（最多 3 条）；"
-            if multi_bubble
-            else ""
+            "如需分多条发送，可用 ||| 分隔（最多 3 条）；" if multi_bubble else ""
         )
         prompt_parts.extend(
             [
@@ -433,8 +440,7 @@ class InteractionCoupler:
         if not await self._send_and_sync(umo, text):
             return False
 
-        self.record_proactive_sent(profile)
-        await self.storage.upsert_session_profile(profile)
+        await self.storage.record_delivery(umo)
         if self.absence_tracker is not None:
             self.absence_tracker.mark_seen(umo)
         return True
@@ -457,7 +463,9 @@ class InteractionCoupler:
             return False
 
         try:
-            delay = float(self.config.get("social", {}).get("bubble_delay_seconds", 0.6))
+            delay = float(
+                self.config.get("social", {}).get("bubble_delay_seconds", 0.6)
+            )
         except (TypeError, ValueError):
             delay = 0.6
         delay = max(0.0, min(3.0, delay))
@@ -467,6 +475,16 @@ class InteractionCoupler:
             from astrbot.api.event import MessageChain
 
             for idx, bubble in enumerate(bubbles):
+                profile = await self.storage.get_session_profile(umo)
+                if (
+                    profile is None
+                    or not profile.enabled
+                    or umo in (self.config.get("social", {}).get("blocked_umos") or [])
+                    or self.config.get("debug", {}).get("dry_run", True)
+                    or not self.config.get("enabled", True)
+                    or not self.can_proactively_speak(profile, ignore_daily_limit=True)
+                ):
+                    break
                 chain = MessageChain().message(bubble)
                 sent = await self.context.send_message(umo, chain)
                 if not sent:

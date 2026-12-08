@@ -54,14 +54,19 @@ class HomeostasisState:
     boredom: float = 0.2
     valence: float = 0.15  # [-1.0, 1.0]
     arousal: float = 0.45  # [0.0, 1.0]
-    location: str = "卧室书桌前"
-    current_action: str = "刚清醒过来"
+    location: str = ""
+    current_action: str = ""
     action_until: float = 0.0
     is_sleeping: bool = False
-    awake_since: float = field(default_factory=now_ts)
+    awake_since: float = 0.0
     next_wake_at: float = 0.0
     last_tick_at: float = field(default_factory=now_ts)
     updated_at: float = field(default_factory=now_ts)
+
+    @property
+    def is_initialized(self) -> bool:
+        """Return whether the model has supplied a scene and activity."""
+        return bool(self.location.strip() and self.current_action.strip())
 
     def normalize(self) -> None:
         """Clamp all continuous state dimensions to their valid ranges."""
@@ -75,15 +80,9 @@ class HomeostasisState:
         """Map current (valence, arousal) onto a Russell quadrant label."""
         if self.valence >= 0.0:
             return (
-                EmotionQuadrant.EXCITED
-                if self.arousal >= 0.5
-                else EmotionQuadrant.CALM
+                EmotionQuadrant.EXCITED if self.arousal >= 0.5 else EmotionQuadrant.CALM
             )
-        return (
-            EmotionQuadrant.TENSE
-            if self.arousal >= 0.5
-            else EmotionQuadrant.BLUE
-        )
+        return EmotionQuadrant.TENSE if self.arousal >= 0.5 else EmotionQuadrant.BLUE
 
 
 @dataclass(slots=True)
@@ -148,6 +147,7 @@ class SessionProfile:
     proactive_count_today: int = 0
     proactive_date: str = ""
     pending_mentions: list[str] = field(default_factory=list)
+    pending_mention_seq: int = 0
     impression_summary: str = ""
     last_seen_at: float = 0.0
     updated_at: float = field(default_factory=now_ts)
@@ -201,7 +201,7 @@ class AgentSelfProfile:
 class DecisionOutput:
     """Structured decision parsed from the brainstem model (with safe defaults)."""
 
-    current_action: str = "继续发呆"
+    current_action: str = ""
     location: str = ""
     duration_minutes: int = 15
     sleep_mode: bool = False
