@@ -135,3 +135,9 @@
    前台被动回复通过 `on_llm_request` 感知后台状态，后台生活通过 `BystanderBuffer` 与 `passive_life_anchor_minutes` 感知前台交互；同时 `ReflectionEngine` 默认将外部用户档案管理让渡给专用记忆插件（`enable_session_impressions` 默认关闭），专注沉淀角色自身的生命轨迹与自我演化，避免记忆职责重叠冲突。
 4. **不可信外部数据隔离**  
    来自聊天旁听片段、待回 `@` 队列、天气与 RSS/搜索的结果，在进入脑干决策或表达上下文时均被显式包裹并声明为“不可信外部参考数据”，从提示词边界上防止外部消息诱导后台自主决策执行越权指令。
+
+---
+
+## 开源协议
+
+本项目采用 [MIT License](./LICENSE) 开源协议；控制面板画作素材的公有领域来源说明见 [views/control/assets/CREDITS.md](./views/control/assets/CREDITS.md)。
